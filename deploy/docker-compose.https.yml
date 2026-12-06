@@ -1,0 +1,21 @@
+services:
+  app:
+    ports: []
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: qingjizhang-caddy
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

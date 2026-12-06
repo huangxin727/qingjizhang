@@ -1,0 +1,6 @@
+.local-pgdata
+.test-pgdata
+Dockerfile
+.dockerignore
+vitest.config.ts
+src/lib/__tests__

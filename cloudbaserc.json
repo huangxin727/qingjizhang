@@ -1,0 +1,7 @@
+{
+  "envId": "spectrum-daily-repor-d5a25170d37",
+  "$schema": "https://static.cloudbase.net/cli/cloudbaserc.schema.json",
+  "cloudrun": {
+    "name": "qingjizhang"
+  }
+}

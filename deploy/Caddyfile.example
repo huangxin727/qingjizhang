@@ -1,0 +1,7 @@
+# 域名解析并完成 ICP 备案后，将下方 your.domain.com 替换为你的域名
+# 然后运行: docker compose -f docker-compose.yml -f deploy/docker-compose.https.yml --env-file .env.prod up -d
+# 同时把 .env.prod 里的 COOKIE_SECURE 改为 true
+
+your.domain.com {
+    reverse_proxy app:3000
+}

@@ -1,0 +1,97 @@
+import { describe, it, expect } from "vitest";
+import { parsePaymentOcrText } from "../payment-ocr-parser";
+
+describe("Payment Screenshot OCR Parser", () => {
+  it("parses WeChat Pay screenshot text accurately", () => {
+    const sample = `
+      17:30
+      支付成功
+      瑞幸咖啡
+      ￥19.90
+      已优惠 ¥3.00
+      付款方式
+      微信支付 零钱
+      完成
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.type).toBe("expense");
+    expect(result.amountYuan).toBe(19.9);
+    expect(result.accountHint).toBe("微信");
+    expect(result.merchant).toBe("瑞幸咖啡");
+    expect(result.categoryHint).toBe("餐饮");
+  });
+
+  it("parses Alipay screenshot text accurately", () => {
+    const sample = `
+      付款成功
+      收款方：滴滴出行
+      ¥ 42.50
+      支付宝 花呗
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.type).toBe("expense");
+    expect(result.amountYuan).toBe(42.5);
+    expect(result.accountHint).toBe("支付宝");
+    expect(result.merchant).toBe("滴滴出行");
+    expect(result.categoryHint).toBe("交通");
+  });
+
+  it("parses WeChat bill detail with Unicode minus sign", () => {
+    const sample = `
+      19:04
+      !! 5GA 66
+      全部账单
+      扫
+      广州市现磨咖啡
+      −9.90
+      当前状态 支付成功
+      支付时间 2026年12月5日 13:23:35
+      商品 商户陈治江
+      支付方式 零钱通
+      本服务由财付通提供
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.type).toBe("expense");
+    expect(result.amountYuan).toBe(9.9);
+    expect(result.accountHint).toBe("微信");
+    expect(result.merchant).toBe("广州市现磨咖啡");
+    expect(result.categoryHint).toBe("餐饮");
+  });
+
+  it("extracts personal paid amount instead of group total in WeChat group split", () => {
+    const sample = `
+      14:58
+      已接单
+      80
+      黄嘉盛发起的群收款
+      共¥1027.20，均摊为5份，每份金额¥205.44
+      习酒+ktv+晚餐+打车（ktv来回）+椰子水
+      已支付¥205.44
+      1人未支付，3人已支付
+      廖侨锋 待支付 ¥205.44
+      陈佳欣 已支付 ¥205.44
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.type).toBe("expense");
+    expect(result.amountYuan).toBe(205.44);
+    expect(result.accountHint).toBe("微信");
+    expect(result.merchant).toBe("习酒+ktv+晚餐+打车（ktv来回）+椰子水");
+    expect(result.categoryHint).toBe("餐饮");
+  });
+
+  it("handles WeChat minimal transfer screen with OCR ¥ misread as Y or spaced dot", () => {
+    const sample = `
+      16:54
+      70
+      支付成功
+      (**滢)
+      Y1. 00
+      完成
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.type).toBe("expense");
+    expect(result.amountYuan).toBe(1);
+    expect(result.accountHint).toBe("微信");
+    expect(result.merchant).toBe("(**滢)");
+  });
+});

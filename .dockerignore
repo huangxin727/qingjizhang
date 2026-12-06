@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.vercel
+.local-pgdata
+.test-pgdata
+.env
+.env*.local
+npm-debug.log*
+*.md

@@ -1,0 +1,293 @@
+export interface ParsedPaymentOcr {
+  amountYuan: number | null;
+  type: "expense" | "income";
+  accountHint: string;
+  categoryHint: string;
+  merchant: string;
+}
+
+const CATEGORY_RULES: Array<{ category: string; keywords: string[] }> = [
+  {
+    category: "餐饮",
+    keywords: [
+      "餐饮", "饭店", "餐厅", "面馆", "小吃", "火锅", "烧烤", "食堂", "快餐", "美食", "聚餐", "晚餐", "午餐", "早餐",
+      "咖啡", "瑞幸", "星巴克", "库迪", "奶茶", "喜茶", "霸王茶姬", "蜜雪", "奈雪", "茶百道", "古茗",
+      "麦当劳", "肯德基", "汉堡", "必胜客", "外卖", "美团", "饿了么", "盒马", "叮咚", "全家", "罗森", "7-11", "便利店", "烘焙", "面包",
+    ],
+  },
+  {
+    category: "交通",
+    keywords: [
+      "滴滴", "打车", "出租车", "网约车", "高德", "曹操出行", "T3出行",
+      "地铁", "公交", "通卡", "交通卡", "12306", "铁路", "火车", "航空", "机票",
+      "加油", "中石化", "中石油", "停车", "高速", "ETC", "充电", "单车", "哈啰", "青桔",
+    ],
+  },
+  {
+    category: "购物",
+    keywords: [
+      "淘宝", "天猫", "京东", "拼多多", "唯品会", "得物", "小米", "华为", "Apple", "苹果",
+      "超市", "沃尔玛", "山姆", "永辉", "大润发", "屈臣氏", "名创优品", "无印良品", "优衣库", "迪卡侬", "百货", "商城", "服饰", "鞋",
+    ],
+  },
+  {
+    category: "居住",
+    keywords: ["房租", "物业", "水费", "电费", "燃气", "供暖", "宽带", "话费", "中国移动", "中国联通", "中国电信"],
+  },
+  {
+    category: "医疗",
+    keywords: ["医院", "药房", "药店", "诊所", "门诊", "口腔", "牙科", "体检", "医疗", "大药房"],
+  },
+  {
+    category: "娱乐",
+    keywords: ["电影", "影院", "影城", "KTV", "剧本杀", "门票", "景区", "酒店", "携程", "飞猪", "去哪儿", "Steam", "游戏", "会员", "腾讯视频", "爱奇艺", "哔哩哔哩", "网易云"],
+  },
+  {
+    category: "学习",
+    keywords: ["书店", "图书", "课程", "培训", "教育", "考试", "报名", "极客", "得到", "文具"],
+  },
+];
+
+const BOILERPLATE_LINES = new Set([
+  "支付成功",
+  "付款成功",
+  "交易成功",
+  "收款成功",
+  "完成",
+  "返回商家",
+  "微信支付",
+  "支付宝",
+  "付款方式",
+  "支付方式",
+  "收款方",
+  "当前状态",
+  "支付时间",
+  "交易单号",
+  "商户单号",
+  "账单详情",
+  "账单服务",
+  "查看账单",
+  "全部账单",
+  "开发票",
+  "领优惠",
+  "摇优惠",
+  "全部",
+  "扫",
+  "商品",
+  "商户全称",
+  "收单机构",
+  "支付说明",
+]);
+
+function normalizeText(input: string): string {
+  return input
+    // Normalize typographic minus / dash variants to ASCII '-'
+    .replace(/[\u2212\u2013\u2014\u2012\u2015\uFF0D]/g, "-")
+    // Normalize full-width digits and dot
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/．/g, ".")
+    // Fix stray spaces around decimal dot like "1 . 00" or "1. 00"
+    .replace(/(\d)\s*\.\s*(\d{1,2})(?!\d)/g, "$1.$2")
+    // Normalize common iOS OCR misreads of small bold '¥' (Y, V, 羊, 半, *) before a decimal amount
+    .replace(/(^|[\s:：])([YV羊半*])\s*([0-9]{1,7}(?:,[0-9]{3})*\.[0-9]{1,2})(?!\d)/g, "$1¥$3");
+}
+
+const AMOUNT_REGEX_YUAN = /[¥￥]\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
+const SKIP_AMOUNT_LINE_PATTERN = /(优惠|立减|满减|折扣|原价|红包|抵扣|免减|商品总价|订单总额|总计|共\s*[¥￥]|均摊为)/;
+const ACTUAL_PAID_PATTERN =
+  /(?:已支付|实付款|实付金额|实际支付|实付)\s*[:：]?\s*[¥￥]?\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
+const PER_SHARE_PATTERN =
+  /(?:本人应付|每份金额|每人应付)\s*[:：]?\s*[¥￥]?\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
+
+function extractAmountYuan(lines: string[]): number | null {
+  // Pass 0a: Explicit actual-paid amount ("已支付¥205.44", "实付 ¥39.90")
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const m = line.match(ACTUAL_PAID_PATTERN);
+    if (m) {
+      const val = Number(m[1].replace(/,/g, ""));
+      if (Number.isFinite(val) && val > 0) return val;
+    }
+    if (/^(?:已支付|实付款|实付金额|实际支付|实付)$/.test(line) && lines[i + 1]) {
+      const nextMatch = lines[i + 1].match(
+        /^[¥￥]?\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)\s*元?$/
+      );
+      if (nextMatch) {
+        const val = Number(nextMatch[1].replace(/,/g, ""));
+        if (Number.isFinite(val) && val > 0) return val;
+      }
+    }
+  }
+
+  // Pass 0b: Per-person / split share amount ("每份金额¥205.44", "本人应付¥205.44")
+  for (const line of lines) {
+    const m = line.match(PER_SHARE_PATTERN);
+    if (m) {
+      const val = Number(m[1].replace(/,/g, ""));
+      if (Number.isFinite(val) && val > 0) return val;
+    }
+  }
+
+  // Pass 1: Explicit ¥ / ￥ prefixed amounts (ignoring discount & group-total lines)
+  for (const line of lines) {
+    if (SKIP_AMOUNT_LINE_PATTERN.test(line)) continue;
+    const m = line.match(AMOUNT_REGEX_YUAN);
+    if (m) {
+      const val = Number(m[1].replace(/,/g, ""));
+      if (Number.isFinite(val) && val > 0) return val;
+    }
+  }
+
+  // Pass 2: Standalone signed or decimal monetary line like "-9.90", "- 9.90", "38.50", "38.50元"
+  for (const line of lines) {
+    if (SKIP_AMOUNT_LINE_PATTERN.test(line)) continue;
+    if (line.includes(":") || line.includes("：") || line.includes("%")) continue;
+    const m = line.match(/^[-+]?\s*([0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{1,2})\s*元?$/);
+    if (m) {
+      const val = Number(m[1].replace(/,/g, ""));
+      if (Number.isFinite(val) && val > 0) return val;
+    }
+  }
+
+  // Pass 3: Inline decimal amount like "广州市现磨咖啡 -9.90" or "Y1.00" with 2 decimals
+  for (const line of lines) {
+    if (SKIP_AMOUNT_LINE_PATTERN.test(line)) continue;
+    if (/^\d{4}[-/年]/.test(line)) continue;
+    if (/\d+\.\d+\.\d+/.test(line)) continue; // skip version strings like 1.0.0
+    const m = line.match(/(?:^|[^\d.])([0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{2})(?:\s*元|\b|$)/);
+    if (m) {
+      const val = Number(m[1].replace(/,/g, ""));
+      if (Number.isFinite(val) && val > 0) return val;
+    }
+  }
+
+  // Pass 4: Any "XX元" pattern
+  for (const line of lines) {
+    if (SKIP_AMOUNT_LINE_PATTERN.test(line)) continue;
+    const m = line.match(/([0-9]{1,6}(?:\.[0-9]{1,2})?)\s*元/);
+    if (m) {
+      const val = Number(m[1]);
+      if (Number.isFinite(val) && val > 0) return val;
+    }
+  }
+
+  return null;
+}
+
+function detectAccountHint(fullText: string): string {
+  if (/信用卡/.test(fullText)) return "信用卡";
+  if (/支付宝|花呗|余额宝/.test(fullText)) return "支付宝";
+  if (/微信支付|零钱通|零钱|财付通|群收款/.test(fullText)) return "微信";
+  if (/支付成功[\s\S]*完成/.test(fullText)) return "微信";
+  if (/银行|储蓄卡|借记卡|招商|工商|建设|农业|中国银行|交通银行/.test(fullText)) return "银行卡";
+  return "";
+}
+
+function isStatusBarOrNoise(line: string): boolean {
+  if (line.length < 2 || line.length > 36) return true;
+  if (BOILERPLATE_LINES.has(line)) return true;
+  if (/^[¥￥\-+]?\s*[0-9.,]+(?:\s*元)?$/.test(line)) return true;
+  if (/^\d{1,2}:\d{2}/.test(line)) return true;
+  if (/^\d{4}[-/年]\d{1,2}/.test(line)) return true;
+  // iOS status bar noise: "!! 5GA 66", "5G 80%", "LTE", "Wi-Fi", etc.
+  if (/(?:5GA|5G|4G|3G|LTE|Wi-?Fi)/i.test(line)) return true;
+  if (/^[!！:：·•.|/\\\s\dA-Za-z%]+$/.test(line) && !/[A-Za-z]{4,}/.test(line)) return true;
+  if (/^(已优惠|立减|支付方式|付款方式|使用|本服务由|对订单|在此商户|发起群|申请电子)/i.test(line)) return true;
+  if (/微信支付|支付宝|银行卡|储蓄卡|信用卡|零钱/.test(line)) return true;
+  return false;
+}
+
+function findAmountLineIndex(lines: string[]): number {
+  for (let i = 0; i < lines.length; i++) {
+    if (ACTUAL_PAID_PATTERN.test(lines[i])) return i;
+  }
+  for (let i = 0; i < lines.length; i++) {
+    if (PER_SHARE_PATTERN.test(lines[i])) return i;
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (SKIP_AMOUNT_LINE_PATTERN.test(line)) continue;
+    if (AMOUNT_REGEX_YUAN.test(line)) return i;
+    if (!line.includes(":") && !line.includes("：") && !line.includes("%")) {
+      if (/^[-+]?\s*[0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{1,2}\s*元?$/.test(line)) return i;
+    }
+  }
+  return -1;
+}
+
+function extractMerchant(lines: string[]): string {
+  // Pass 1: Explicit labeled line like "收款方：瑞幸咖啡"
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const inline = line.match(/^(?:收款方|付款给|商家)[:：\s]+(.+)$/);
+    if (inline && inline[1].trim().length >= 2) {
+      return inline[1].trim().slice(0, 40);
+    }
+    if (/^(?:收款方|付款给)$/.test(line) && lines[i + 1]) {
+      const next = lines[i + 1].trim();
+      if (!isStatusBarOrNoise(next)) {
+        return next.slice(0, 40);
+      }
+    }
+  }
+
+  // Pass 2: Line immediately above the detected amount (WeChat / Alipay standard layout)
+  const amountIdx = findAmountLineIndex(lines);
+  if (amountIdx > 0) {
+    for (let j = amountIdx - 1; j >= Math.max(0, amountIdx - 2); j--) {
+      if (!isStatusBarOrNoise(lines[j])) {
+        return lines[j].slice(0, 40);
+      }
+    }
+  }
+
+  // Pass 3: Fallback to first clean meaningful line
+  for (const line of lines) {
+    if (!isStatusBarOrNoise(line)) {
+      return line.slice(0, 40);
+    }
+  }
+
+  return "";
+}
+
+function inferCategory(fullText: string, type: "expense" | "income"): string {
+  if (type === "income") {
+    if (/工资|薪资|发薪/.test(fullText)) return "工资";
+    if (/退款|退回|报销/.test(fullText)) return "退款/报销";
+    return "其他收入";
+  }
+  const lower = fullText.toLowerCase();
+  for (const rule of CATEGORY_RULES) {
+    if (rule.keywords.some((kw) => lower.includes(kw.toLowerCase()))) {
+      return rule.category;
+    }
+  }
+  return "其他支出";
+}
+
+export function parsePaymentOcrText(ocrText: string): ParsedPaymentOcr {
+  const normalized = normalizeText(ocrText);
+  const lines = normalized
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const fullText = lines.join("\n");
+
+  const type: "expense" | "income" = /收款成功|已收款|已存入零钱|退款成功/.test(fullText)
+    ? "income"
+    : "expense";
+
+  const amountYuan = extractAmountYuan(lines);
+  const accountHint = detectAccountHint(fullText);
+  const merchant = extractMerchant(lines);
+  const categoryHint = inferCategory(`${merchant}\n${fullText}`, type);
+
+  return {
+    amountYuan,
+    type,
+    accountHint,
+    categoryHint,
+    merchant,
+  };
+}

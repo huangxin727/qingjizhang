@@ -1,0 +1,66 @@
+name: Deploy to Aliyun ECS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies and run tests
+        run: |
+          npm ci
+          npm test
+
+      - name: Pack source tarball
+        run: |
+          tar -czf /tmp/qingjizhang.tar.gz \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='node_modules' \
+            --exclude='.next' \
+            --exclude='.local-pgdata' \
+            --exclude='.test-pgdata' \
+            --exclude='.env*' \
+            --exclude='deploy/cloudbase_migration*.sql' \
+            .
+
+      - name: Upload package to Aliyun ECS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.ECS_HOST }}
+          username: ${{ secrets.ECS_USER }}
+          password: ${{ secrets.ECS_PASSWORD }}
+          source: "/tmp/qingjizhang.tar.gz"
+          target: "/opt/qingjizhang"
+          strip_components: 1
+
+      - name: Build and restart Docker containers on ECS
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.ECS_HOST }}
+          username: ${{ secrets.ECS_USER }}
+          password: ${{ secrets.ECS_PASSWORD }}
+          script: |
+            set -e
+            cd /opt/qingjizhang
+            tar -xzf qingjizhang.tar.gz
+            rm -f qingjizhang.tar.gz
+            docker compose --env-file .env.prod up -d --build
+            docker image prune -f
+            sleep 3
+            curl -fsS http://127.0.0.1/api/health
+            echo ""

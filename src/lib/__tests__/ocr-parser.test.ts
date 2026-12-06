@@ -94,4 +94,32 @@ describe("Payment Screenshot OCR Parser", () => {
     expect(result.accountHint).toBe("微信");
     expect(result.merchant).toBe("(**滢)");
   });
+
+  it("picks the bottom-most latest card in WeChat 服务通知 feed screenshots", () => {
+    const sample = `
+      01:38
+      20
+      服务通知
+      收款方
+      交易状态 支付成功，对方已收款
+      查看账单详情
+      昨天 18:49
+      滴滴出行 | 打车骑行公交租车代驾
+      订单待支付提醒
+      待付金额 28.40
+      用车时间 2026-12-05 18:58:29
+      进入小程序查看
+      昨天 19:44
+      微信支付
+      微信支付凭证
+      使用零钱支付
+      ¥ 4.90
+      账单详情
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.type).toBe("expense");
+    expect(result.amountYuan).toBe(4.9);
+    expect(result.accountHint).toBe("微信");
+    expect(result.categoryHint).not.toBe("交通");
+  });
 });

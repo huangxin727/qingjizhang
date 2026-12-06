@@ -266,12 +266,52 @@ function inferCategory(fullText: string, type: "expense" | "income"): string {
   return "其他支出";
 }
 
+function isChatTimestampDivider(line: string): boolean {
+  // WeChat 服务通知 / 微信支付 chat stream time dividers between cards
+  return (
+    /^(?:昨天|今天|前天|星期[一二三四五六日天]|周[一二三四五六日天])\s+\d{1,2}:\d{2}$/.test(line) ||
+    /^\d{1,2}月\d{1,2}日\s+\d{1,2}:\d{2}$/.test(line) ||
+    /^\d{4}年\d{1,2}月\d{1,2}日\s+\d{1,2}:\d{2}$/.test(line) ||
+    /^\d{1,2}:\d{2}$/.test(line)
+  );
+}
+
+/**
+ * In WeChat「服务通知」or chat-stream screens, multiple notification cards appear vertically
+ * with the newest payment card at the bottom. Slice to the bottom-most card that contains
+ * a valid amount so older cards above never pollute amount, merchant, or category.
+ */
+function narrowToLatestNotificationCard(lines: string[]): string[] {
+  const full = lines.join("\n");
+  const isFeedScreen =
+    /服务通知/.test(full) ||
+    lines.filter((l, idx) => idx >= 2 && isChatTimestampDivider(l)).length >= 2;
+  if (!isFeedScreen) return lines;
+
+  // Find candidate card start indices (from bottom to top) after timestamp dividers
+  const dividerIndices: number[] = [];
+  for (let i = 2; i < lines.length; i++) {
+    if (isChatTimestampDivider(lines[i])) {
+      dividerIndices.push(i);
+    }
+  }
+
+  for (let k = dividerIndices.length - 1; k >= 0; k--) {
+    const slice = lines.slice(dividerIndices[k] + 1);
+    if (slice.length > 0 && extractAmountYuan(slice) !== null) {
+      return slice;
+    }
+  }
+  return lines;
+}
+
 export function parsePaymentOcrText(ocrText: string): ParsedPaymentOcr {
   const normalized = normalizeText(ocrText);
-  const lines = normalized
+  const rawLines = normalized
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
+  const lines = narrowToLatestNotificationCard(rawLines);
   const fullText = lines.join("\n");
 
   const type: "expense" | "income" = /收款成功|已收款|已存入零钱|退款成功/.test(fullText)

@@ -37,6 +37,7 @@ jobs:
             --exclude='.env*' \
             --exclude='deploy/cloudbase_migration*.sql' \
             .
+          mv /tmp/qingjizhang.tar.gz ./qingjizhang.tar.gz
 
       - name: Upload package to Aliyun ECS
         uses: appleboy/scp-action@v0.1.7
@@ -44,9 +45,8 @@ jobs:
           host: ${{ secrets.ECS_HOST }}
           username: ${{ secrets.ECS_USER }}
           password: ${{ secrets.ECS_PASSWORD }}
-          source: "/tmp/qingjizhang.tar.gz"
+          source: "qingjizhang.tar.gz"
           target: "/opt/qingjizhang"
-          strip_components: 1
 
       - name: Build and restart Docker containers on ECS
         uses: appleboy/ssh-action@v1.0.3

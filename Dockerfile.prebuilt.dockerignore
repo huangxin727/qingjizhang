@@ -1,0 +1,7 @@
+.git
+.github
+node_modules
+.local-pgdata
+.test-pgdata
+.env*
+deploy

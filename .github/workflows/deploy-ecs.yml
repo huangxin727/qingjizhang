@@ -37,6 +37,7 @@ jobs:
         run: |
           tar -czf ./qingjizhang-dist.tar.gz \
             Dockerfile.prebuilt \
+            Dockerfile.prebuilt.dockerignore \
             docker-compose.yml \
             public \
             .next/standalone \

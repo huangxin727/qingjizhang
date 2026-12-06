@@ -6,8 +6,12 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: deploy-ecs
+  cancel-in-progress: false
+
 jobs:
-  test-and-deploy:
+  build-and-deploy:
     runs-on: ubuntu-latest
 
     steps:
@@ -20,35 +24,34 @@ jobs:
           node-version: "20"
           cache: "npm"
 
-      - name: Install dependencies and run tests
+      - name: Install dependencies, test, and build standalone bundle
+        env:
+          BUILD_STANDALONE: "1"
+          NEXT_TELEMETRY_DISABLED: "1"
         run: |
           npm ci
           npm test
+          npm run build
 
-      - name: Pack source tarball
+      - name: Pack prebuilt runtime bundle
         run: |
-          tar -czf /tmp/qingjizhang.tar.gz \
-            --exclude='.git' \
-            --exclude='.github' \
-            --exclude='node_modules' \
-            --exclude='.next' \
-            --exclude='.local-pgdata' \
-            --exclude='.test-pgdata' \
-            --exclude='.env*' \
-            --exclude='deploy/cloudbase_migration*.sql' \
-            .
-          mv /tmp/qingjizhang.tar.gz ./qingjizhang.tar.gz
+          tar -czf ./qingjizhang-dist.tar.gz \
+            Dockerfile.prebuilt \
+            docker-compose.yml \
+            public \
+            .next/standalone \
+            .next/static
 
-      - name: Upload package to Aliyun ECS
+      - name: Upload prebuilt bundle to Aliyun ECS
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.ECS_HOST }}
           username: ${{ secrets.ECS_USER }}
           password: ${{ secrets.ECS_PASSWORD }}
-          source: "qingjizhang.tar.gz"
+          source: "qingjizhang-dist.tar.gz"
           target: "/opt/qingjizhang"
 
-      - name: Build and restart Docker containers on ECS
+      - name: Restart container on ECS (zero-build fast swap)
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.ECS_HOST }}
@@ -57,9 +60,10 @@ jobs:
           script: |
             set -e
             cd /opt/qingjizhang
-            tar -xzf qingjizhang.tar.gz
-            rm -f qingjizhang.tar.gz
-            docker compose --env-file .env.prod up -d --build
+            rm -rf .next
+            tar -xzf qingjizhang-dist.tar.gz
+            rm -f qingjizhang-dist.tar.gz
+            DOCKERFILE=Dockerfile.prebuilt docker compose --env-file .env.prod up -d --build app
             docker image prune -f
             sleep 3
             curl -fsS http://127.0.0.1/api/health

@@ -30,22 +30,21 @@ export async function POST(request: NextRequest) {
     let targetUserId: string | null = null;
 
     if (bearer) {
-      const [matchedUser] = await db
-        .select()
+      const matched = await db
+        .select({
+          userId: users.id,
+          ledgerId: ledgerMembers.ledgerId,
+        })
         .from(users)
+        .leftJoin(ledgerMembers, eq(ledgerMembers.userId, users.id))
         .where(eq(users.shortcutToken, bearer))
+        .orderBy(asc(ledgerMembers.joinedAt))
         .limit(1);
 
-      if (matchedUser) {
-        targetUserId = matchedUser.id;
-        const [firstMem] = await db
-          .select()
-          .from(ledgerMembers)
-          .where(eq(ledgerMembers.userId, matchedUser.id))
-          .orderBy(asc(ledgerMembers.joinedAt))
-          .limit(1);
-        if (firstMem) {
-          targetLedgerId = firstMem.ledgerId;
+      if (matched[0]) {
+        targetUserId = matched[0].userId;
+        if (matched[0].ledgerId) {
+          targetLedgerId = matched[0].ledgerId;
         }
       } else if (legacyToken && bearer === legacyToken) {
         targetLedgerId = DEFAULT_LEDGER_ID;
@@ -56,10 +55,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "请在请求头传入 Authorization: Bearer <Token>" }, { status: 401 });
     } else {
       // Backward compatibility for owner's existing shortcut without token header
-      const [anyUser] = await db.select().from(users).limit(1);
-      if (anyUser) {
-        targetLedgerId = DEFAULT_LEDGER_ID;
-      }
+      targetLedgerId = DEFAULT_LEDGER_ID;
     }
 
     const body = await request.json();

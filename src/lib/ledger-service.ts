@@ -155,11 +155,29 @@ export async function getMonthlyBudgetSummary(
       : await getBillingCycleStartDay(db, ledgerId);
   const { start, end, daysInCycle } = getCycleRange(monthStr, startDay);
 
-  // Get budgets for specific month, falling back to 'default'
-  const allBudgets = await db
-    .select()
-    .from(budgets)
-    .where(and(eq(budgets.ledgerId, ledgerId), sql`${budgets.month} IN (${monthStr}, 'default')`));
+  // Fetch budgets, period expenses, and categories in parallel
+  const [allBudgets, monthExpenses, allCats] = await Promise.all([
+    db
+      .select()
+      .from(budgets)
+      .where(and(eq(budgets.ledgerId, ledgerId), sql`${budgets.month} IN (${monthStr}, 'default')`)),
+    db
+      .select({
+        categoryId: transactions.categoryId,
+        total: sql<number>`COALESCE(SUM(${transactions.amount}), 0)::int`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.ledgerId, ledgerId),
+          eq(transactions.type, "expense"),
+          gte(transactions.occurredAt, start),
+          lt(transactions.occurredAt, end)
+        )
+      )
+      .groupBy(transactions.categoryId),
+    db.select().from(categories).where(eq(categories.ledgerId, ledgerId)),
+  ]);
 
   // Resolve effective budgets: month-specific overrides 'default'
   const effectiveMap = new Map<string, { id: string; categoryId: string | null; amount: number; month: string }>();
@@ -176,23 +194,6 @@ export async function getMonthlyBudgetSummary(
     }
   }
 
-  // Sum expenses for the month grouped by category
-  const monthExpenses = await db
-    .select({
-      categoryId: transactions.categoryId,
-      total: sql<number>`COALESCE(SUM(${transactions.amount}), 0)::int`,
-    })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.ledgerId, ledgerId),
-        eq(transactions.type, "expense"),
-        gte(transactions.occurredAt, start),
-        lt(transactions.occurredAt, end)
-      )
-    )
-    .groupBy(transactions.categoryId);
-
   let totalSpent = 0;
   const spentByCategory = new Map<string, number>();
   for (const row of monthExpenses) {
@@ -203,7 +204,6 @@ export async function getMonthlyBudgetSummary(
     }
   }
 
-  const allCats = await db.select().from(categories).where(eq(categories.ledgerId, ledgerId));
   const catMap = new Map(allCats.map((c) => [c.id, c]));
 
   const totalBudgetEntry = effectiveMap.get("__TOTAL__");

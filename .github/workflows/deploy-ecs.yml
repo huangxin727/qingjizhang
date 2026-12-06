@@ -33,39 +33,55 @@ jobs:
           npm test
           npm run build
 
-      - name: Pack prebuilt runtime bundle
+      - name: Incremental rsync prebuilt bundle to Aliyun ECS
+        env:
+          SSHPASS: ${{ secrets.ECS_PASSWORD }}
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
         run: |
-          tar -czf ./qingjizhang-dist.tar.gz \
-            Dockerfile.prebuilt \
-            Dockerfile.prebuilt.dockerignore \
-            docker-compose.yml \
-            public \
-            .next/standalone \
-            .next/static
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq sshpass rsync >/dev/null
 
-      - name: Upload prebuilt bundle to Aliyun ECS
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.ECS_HOST }}
-          username: ${{ secrets.ECS_USER }}
-          password: ${{ secrets.ECS_PASSWORD }}
-          source: "qingjizhang-dist.tar.gz"
-          target: "/opt/qingjizhang"
+          SSH_OPTS="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+
+          # Ensure target directories & rsync exist on ECS
+          sshpass -e $SSH_OPTS "${ECS_USER}@${ECS_HOST}" \
+            "mkdir -p /opt/qingjizhang/public /opt/qingjizhang/.next/standalone /opt/qingjizhang/.next/static && (command -v rsync >/dev/null || (apt-get update -qq && apt-get install -y -qq rsync >/dev/null))"
+
+          # Sync config & static assets
+          sshpass -e rsync -az -e "$SSH_OPTS" \
+            Dockerfile.prebuilt Dockerfile.prebuilt.dockerignore docker-compose.yml \
+            "${ECS_USER}@${ECS_HOST}:/opt/qingjizhang/"
+
+          sshpass -e rsync -az --delete -e "$SSH_OPTS" \
+            public/ \
+            "${ECS_USER}@${ECS_HOST}:/opt/qingjizhang/public/"
+
+          # Sync standalone runtime incrementally (skip unused pglite WASM; unchanged node_modules are skipped automatically!)
+          sshpass -e rsync -az --delete \
+            --exclude='node_modules/@electric-sql/pglite' \
+            -e "$SSH_OPTS" \
+            .next/standalone/ \
+            "${ECS_USER}@${ECS_HOST}:/opt/qingjizhang/.next/standalone/"
+
+          sshpass -e rsync -az --delete -e "$SSH_OPTS" \
+            .next/static/ \
+            "${ECS_USER}@${ECS_HOST}:/opt/qingjizhang/.next/static/"
 
       - name: Restart container on ECS (zero-build fast swap)
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.ECS_HOST }}
-          username: ${{ secrets.ECS_USER }}
-          password: ${{ secrets.ECS_PASSWORD }}
-          script: |
+        env:
+          SSHPASS: ${{ secrets.ECS_PASSWORD }}
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+        run: |
+          set -e
+          sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            "${ECS_USER}@${ECS_HOST}" << 'EOF'
             set -e
             cd /opt/qingjizhang
-            rm -rf .next
-            tar -xzf qingjizhang-dist.tar.gz
-            rm -f qingjizhang-dist.tar.gz
             DOCKERFILE=Dockerfile.prebuilt docker compose --env-file .env.prod up -d --build app
             docker image prune -f
             sleep 3
             curl -fsS http://127.0.0.1/api/health
             echo ""
+          EOF

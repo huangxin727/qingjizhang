@@ -122,4 +122,25 @@ describe("Payment Screenshot OCR Parser", () => {
     expect(result.accountHint).toBe("微信");
     expect(result.categoryHint).not.toBe("交通");
   });
+
+  it("handles dark-mode 服务通知 even when dim timestamps are dropped by OCR", () => {
+    const sample = `
+      01:38
+      服务通知
+      滴滴出行 | 打车骑行公交租车代驾
+      订单待支付提醒
+      待付金额 28.40
+      进入小程序查看
+      微信支付
+      微信支付凭证
+      使用零钱支付
+      ¥ 4.90
+      账单详情
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.type).toBe("expense");
+    expect(result.amountYuan).toBe(4.9);
+    expect(result.accountHint).toBe("微信");
+    expect(result.categoryHint).not.toBe("交通");
+  });
 });

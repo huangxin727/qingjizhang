@@ -93,7 +93,7 @@ function normalizeText(input: string): string {
 }
 
 const AMOUNT_REGEX_YUAN = /[¥￥]\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
-const SKIP_AMOUNT_LINE_PATTERN = /(优惠|立减|满减|折扣|原价|红包|抵扣|免减|商品总价|订单总额|总计|共\s*[¥￥]|均摊为)/;
+const SKIP_AMOUNT_LINE_PATTERN = /(优惠|立减|满减|折扣|原价|红包|抵扣|免减|商品总价|订单总额|总计|共\s*[¥￥]|均摊为|待付金额|待支付)/;
 const ACTUAL_PAID_PATTERN =
   /(?:已支付|实付款|实付金额|实际支付|实付)\s*[:：]?\s*[¥￥]?\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
 const PER_SHARE_PATTERN =
@@ -267,12 +267,20 @@ function inferCategory(fullText: string, type: "expense" | "income"): string {
 }
 
 function isChatTimestampDivider(line: string): boolean {
-  // WeChat 服务通知 / 微信支付 chat stream time dividers between cards
+  // WeChat 服务通知 / 微信支付 chat stream time dividers (tolerant of missing space & fullwidth colon)
   return (
-    /^(?:昨天|今天|前天|星期[一二三四五六日天]|周[一二三四五六日天])\s+\d{1,2}:\d{2}$/.test(line) ||
-    /^\d{1,2}月\d{1,2}日\s+\d{1,2}:\d{2}$/.test(line) ||
-    /^\d{4}年\d{1,2}月\d{1,2}日\s+\d{1,2}:\d{2}$/.test(line) ||
-    /^\d{1,2}:\d{2}$/.test(line)
+    /^(?:昨天|今天|前天|星期[一二三四五六日天]|周[一二三四五六日天])\s*\d{1,2}[:：]\d{2}$/.test(line) ||
+    /^\d{1,2}月\d{1,2}日\s*\d{1,2}[:：]\d{2}$/.test(line) ||
+    /^\d{4}年\d{1,2}月\d{1,2}日\s*\d{1,2}[:：]\d{2}$/.test(line) ||
+    /^\d{1,2}[:：]\d{2}$/.test(line)
+  );
+}
+
+function isFeedCardBoundary(line: string): boolean {
+  // Even in dark mode when dim gray timestamps aren't OCR'd, these mark card boundaries in 服务通知
+  return (
+    isChatTimestampDivider(line) ||
+    /^(?:微信支付|微信支付凭证|付款成功通知|支付成功通知|进入小程序查看|查看账单详情)$/.test(line)
   );
 }
 
@@ -288,16 +296,19 @@ function narrowToLatestNotificationCard(lines: string[]): string[] {
     lines.filter((l, idx) => idx >= 2 && isChatTimestampDivider(l)).length >= 2;
   if (!isFeedScreen) return lines;
 
-  // Find candidate card start indices (from bottom to top) after timestamp dividers
-  const dividerIndices: number[] = [];
+  // Find candidate card start indices (from bottom to top) at timestamps or card boundaries
+  const boundaryIndices: number[] = [];
   for (let i = 2; i < lines.length; i++) {
-    if (isChatTimestampDivider(lines[i])) {
-      dividerIndices.push(i);
+    if (isFeedCardBoundary(lines[i])) {
+      boundaryIndices.push(i);
     }
   }
 
-  for (let k = dividerIndices.length - 1; k >= 0; k--) {
-    const slice = lines.slice(dividerIndices[k] + 1);
+  for (let k = boundaryIndices.length - 1; k >= 0; k--) {
+    const idx = boundaryIndices[k];
+    // Include header lines like "微信支付" / "微信支付凭证" in the slice, exclude footer/timestamp dividers
+    const includeBoundary = /^(?:微信支付|微信支付凭证|付款成功通知|支付成功通知)$/.test(lines[idx]);
+    const slice = lines.slice(includeBoundary ? idx : idx + 1);
     if (slice.length > 0 && extractAmountYuan(slice) !== null) {
       return slice;
     }

@@ -77,6 +77,14 @@ const BOILERPLATE_LINES = new Set([
   "商户全称",
   "收单机构",
   "支付说明",
+  "扣费凭证",
+  "微信支付凭证",
+  "通过零钱扣款",
+  "使用零钱支付",
+  "交易详情",
+  "我的账单",
+  "支付服务",
+  "管理扣费项目",
 ]);
 
 const PAYMENT_CONTEXT_PATTERN =
@@ -300,26 +308,40 @@ function isChatTimestampDivider(line: string): boolean {
 }
 
 function isFeedCardBoundary(line: string): boolean {
-  // Even in dark mode when dim gray timestamps aren't OCR'd, these mark card boundaries in 服务通知
+  // Even in dark mode when dim gray timestamps aren't OCR'd, these mark card boundaries in 服务通知 / 微信支付消息流
   return (
     isChatTimestampDivider(line) ||
-    /^(?:微信支付|微信支付凭证|付款成功通知|支付成功通知|进入小程序查看|查看账单详情)$/.test(line)
+    /^(?:微信支付|微信支付凭证|扣费凭证|付款成功通知|支付成功通知|进入小程序查看|查看账单详情|交易详情\s*>?)$/.test(
+      line
+    )
   );
 }
 
 /**
- * In WeChat「服务通知」or chat-stream screens, multiple notification cards appear vertically
+ * In WeChat「服务通知」or「微信支付」chat-stream screens, multiple notification cards appear vertically
  * with the newest payment card at the bottom. Slice to the bottom-most card that contains
  * a valid amount so older cards above never pollute amount, merchant, or category.
  */
 function narrowToLatestNotificationCard(lines: string[]): string[] {
   const full = lines.join("\n");
+  const midPageDividers = lines.filter((l, idx) => idx >= 2 && isChatTimestampDivider(l)).length;
   const isFeedScreen =
     /服务通知/.test(full) ||
-    lines.filter((l, idx) => idx >= 2 && isChatTimestampDivider(l)).length >= 2;
+    /我的账单[\s\S]*支付服务/.test(full) ||
+    midPageDividers >= 1;
   if (!isFeedScreen) return lines;
 
-  // Find candidate card start indices (from bottom to top) at timestamps or card boundaries
+  // Prefer slicing from the last timestamp divider first (cleanly keeps the whole bottom card including merchant title)
+  for (let i = lines.length - 1; i >= 2; i--) {
+    if (isChatTimestampDivider(lines[i])) {
+      const slice = lines.slice(i + 1);
+      if (slice.length > 0 && extractAmountYuan(slice) !== null) {
+        return slice;
+      }
+    }
+  }
+
+  // Fallback when dim timestamps were dropped by OCR (e.g. dark mode): slice at card boundaries
   const boundaryIndices: number[] = [];
   for (let i = 2; i < lines.length; i++) {
     if (isFeedCardBoundary(lines[i])) {
@@ -329,8 +351,9 @@ function narrowToLatestNotificationCard(lines: string[]): string[] {
 
   for (let k = boundaryIndices.length - 1; k >= 0; k--) {
     const idx = boundaryIndices[k];
-    // Include header lines like "微信支付" / "微信支付凭证" in the slice, exclude footer/timestamp dividers
-    const includeBoundary = /^(?:微信支付|微信支付凭证|付款成功通知|支付成功通知)$/.test(lines[idx]);
+    const includeBoundary = /^(?:微信支付|微信支付凭证|扣费凭证|付款成功通知|支付成功通知)$/.test(
+      lines[idx]
+    );
     const slice = lines.slice(includeBoundary ? idx : idx + 1);
     if (slice.length > 0 && extractAmountYuan(slice) !== null) {
       return slice;

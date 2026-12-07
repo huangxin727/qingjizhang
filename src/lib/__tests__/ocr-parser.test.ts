@@ -160,4 +160,31 @@ describe("Payment Screenshot OCR Parser", () => {
     const result = parsePaymentOcrText(chatOrSettingsSample);
     expect(result.amountYuan).toBeNull();
   });
+
+  it("picks bottom card in WeChat Pay official account feed with single timestamp divider", () => {
+    const sample = `
+      02:44
+      微信支付
+      使用零钱支付
+      ¥ 13.00
+      交易详情 >
+      昨天 22:36
+      广州地铁 APP 过闸交易
+      扣费凭证
+      通过零钱扣款
+      ¥ 4.00
+      扣费项目 广州地铁 APP 微信免密支付
+      乘车时间 2026-12-06 22:11:36
+      管理扣费项目
+      我的账单
+      支付服务
+      优惠
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.type).toBe("expense");
+    expect(result.amountYuan).toBe(4);
+    expect(result.accountHint).toBe("微信");
+    expect(result.categoryHint).toBe("交通");
+    expect(result.merchant).toBe("广州地铁 APP 过闸交易");
+  });
 });

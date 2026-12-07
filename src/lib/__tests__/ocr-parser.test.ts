@@ -187,4 +187,17 @@ describe("Payment Screenshot OCR Parser", () => {
     expect(result.categoryHint).toBe("交通");
     expect(result.merchant).toBe("广州地铁 APP 过闸交易");
   });
+
+  it("recovers amount when WeChatSans bold ¥ is misread as arbitrary glyph like 丰 or £", () => {
+    const sample = `
+      16:54
+      支付成功
+      (**滢)
+      丰1.00
+      完成
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.amountYuan).toBe(1);
+    expect(result.accountHint).toBe("微信");
+  });
 });

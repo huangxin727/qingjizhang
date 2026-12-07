@@ -179,12 +179,12 @@ function extractAmountYuan(lines: string[], hasPaymentCtx?: boolean): number | n
     }
   }
 
-  // Pass 3: Inline signed decimal amount like "广州市现磨咖啡 -9.90" (requires sign or currency context)
+  // Pass 3: Inline decimal amount on verified payment pages (tolerant of any WeChatSans '¥' OCR misread like 丰4.00 / £1.00 / #4.00)
   for (const line of lines) {
     if (SKIP_AMOUNT_LINE_PATTERN.test(line)) continue;
     if (NON_MONETARY_LINE_PATTERN.test(line)) continue;
     if (/^\d{4}[-/年]/.test(line)) continue;
-    const m = line.match(/(?:^|[\s\-+¥￥])([0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{2})(?:\s*元|\b|$)/);
+    const m = line.match(/(?:^|[^\d.])([0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{2})(?:\s*元|\b|$)/);
     if (m) {
       const val = Number(m[1].replace(/,/g, ""));
       if (Number.isFinite(val) && val > 0) return val;

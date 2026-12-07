@@ -6,6 +6,11 @@ export interface ParsedPaymentOcr {
   merchant: string;
 }
 
+export interface ParsedPaymentCard extends ParsedPaymentOcr {
+  amountYuan: number;
+  label: string;
+}
+
 const CATEGORY_RULES: Array<{ category: string; keywords: string[] }> = [
   {
     category: "餐饮",
@@ -362,15 +367,8 @@ function narrowToLatestNotificationCard(lines: string[]): string[] {
   return lines;
 }
 
-export function parsePaymentOcrText(ocrText: string): ParsedPaymentOcr {
-  const normalized = normalizeText(ocrText);
-  const rawLines = normalized
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const lines = narrowToLatestNotificationCard(rawLines);
+function parseSingleCardLines(lines: string[]): ParsedPaymentOcr {
   const fullText = lines.join("\n");
-
   const type: "expense" | "income" = /收款成功|已收款|已存入零钱|退款成功/.test(fullText)
     ? "income"
     : "expense";
@@ -387,4 +385,121 @@ export function parsePaymentOcrText(ocrText: string): ParsedPaymentOcr {
     categoryHint,
     merchant,
   };
+}
+
+/**
+ * Splits a multi-card WeChat/Alipay message feed into individual card line chunks,
+ * ordered newest-first (bottom card first) so the most recent bill is always at the top of the picker.
+ */
+function splitFeedCards(lines: string[]): string[][] {
+  const full = lines.join("\n");
+  const midPageDividers = lines.filter((l, idx) => idx >= 2 && isChatTimestampDivider(l)).length;
+  const isFeedScreen =
+    /服务通知/.test(full) ||
+    /我的账单[\s\S]*支付服务/.test(full) ||
+    midPageDividers >= 1;
+
+  if (!isFeedScreen) {
+    return [lines];
+  }
+
+  // Split by timestamp dividers first (most accurate card separator)
+  const dividerIndices: number[] = [];
+  for (let i = 2; i < lines.length; i++) {
+    if (isChatTimestampDivider(lines[i])) {
+      dividerIndices.push(i);
+    }
+  }
+
+  if (dividerIndices.length > 0) {
+    const chunks: string[][] = [];
+    // Chunk before first divider (skip top status bar/page title lines)
+    const firstChunk = lines.slice(0, dividerIndices[0]);
+    if (firstChunk.length > 0) chunks.push(firstChunk);
+    for (let k = 0; k < dividerIndices.length; k++) {
+      const start = dividerIndices[k] + 1;
+      const end = k + 1 < dividerIndices.length ? dividerIndices[k + 1] : lines.length;
+      const chunk = lines.slice(start, end);
+      if (chunk.length > 0) chunks.push(chunk);
+    }
+    return chunks.reverse(); // bottom (newest) first
+  }
+
+  // Fallback for dark-mode feeds where timestamps were dropped: split at card boundaries
+  const boundaryIndices: number[] = [];
+  for (let i = 2; i < lines.length; i++) {
+    if (isFeedCardBoundary(lines[i])) {
+      boundaryIndices.push(i);
+    }
+  }
+  if (boundaryIndices.length > 0) {
+    const chunks: string[][] = [];
+    const firstChunk = lines.slice(0, boundaryIndices[0]);
+    if (firstChunk.length > 0) chunks.push(firstChunk);
+    for (let k = 0; k < boundaryIndices.length; k++) {
+      const idx = boundaryIndices[k];
+      const includeBoundary = /^(?:微信支付|微信支付凭证|扣费凭证|付款成功通知|支付成功通知)$/.test(
+        lines[idx]
+      );
+      const start = includeBoundary ? idx : idx + 1;
+      const end = k + 1 < boundaryIndices.length ? boundaryIndices[k + 1] : lines.length;
+      const chunk = lines.slice(start, end);
+      if (chunk.length > 0) chunks.push(chunk);
+    }
+    return chunks.reverse();
+  }
+
+  return [lines];
+}
+
+export function parseAllPaymentOcrCards(ocrText: string): ParsedPaymentCard[] {
+  const normalized = normalizeText(ocrText);
+  const rawLines = normalized
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const chunks = splitFeedCards(rawLines);
+  const globalAccountHint = detectAccountHint(rawLines.join("\n"));
+  const results: ParsedPaymentCard[] = [];
+  const usedLabels = new Set<string>();
+
+  for (const chunk of chunks) {
+    const parsed = parseSingleCardLines(chunk);
+    if (parsed.amountYuan === null || parsed.amountYuan <= 0) continue;
+
+    const accountHint = parsed.accountHint || globalAccountHint;
+    const typeLabel = parsed.type === "income" ? "收入" : "支出";
+    const desc = parsed.merchant || parsed.categoryHint;
+    let label = `${typeLabel} ¥${parsed.amountYuan.toFixed(2)} · ${parsed.categoryHint}${
+      desc && desc !== parsed.categoryHint ? ` · ${desc}` : ""
+    }`;
+
+    // Guarantee unique label if two cards have identical amount & description
+    if (usedLabels.has(label)) {
+      let seq = 2;
+      while (usedLabels.has(`${label} (#${seq})`)) seq++;
+      label = `${label} (#${seq})`;
+    }
+    usedLabels.add(label);
+
+    results.push({
+      ...parsed,
+      amountYuan: parsed.amountYuan,
+      accountHint,
+      label,
+    });
+  }
+
+  return results;
+}
+
+export function parsePaymentOcrText(ocrText: string): ParsedPaymentOcr {
+  const normalized = normalizeText(ocrText);
+  const rawLines = normalized
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const lines = narrowToLatestNotificationCard(rawLines);
+  return parseSingleCardLines(lines);
 }

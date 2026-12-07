@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parsePaymentOcrText } from "../payment-ocr-parser";
+import { parseAllPaymentOcrCards, parsePaymentOcrText } from "../payment-ocr-parser";
 
 describe("Payment Screenshot OCR Parser", () => {
   it("parses WeChat Pay screenshot text accurately", () => {
@@ -199,5 +199,36 @@ describe("Payment Screenshot OCR Parser", () => {
     const result = parsePaymentOcrText(sample);
     expect(result.amountYuan).toBe(1);
     expect(result.accountHint).toBe("微信");
+  });
+
+  it("extracts all bills in a multi-card WeChat Pay feed ordered newest-first", () => {
+    const sample = `
+      02:44
+      微信支付
+      使用零钱支付
+      ¥ 13.00
+      交易详情 >
+      昨天 22:36
+      广州地铁 APP 过闸交易
+      扣费凭证
+      通过零钱扣款
+      ¥ 4.00
+      扣费项目 广州地铁 APP 微信免密支付
+      乘车时间 2026-12-06 22:11:36
+      管理扣费项目
+      我的账单
+      支付服务
+      优惠
+    `;
+    const cards = parseAllPaymentOcrCards(sample);
+    expect(cards.length).toBe(2);
+    // Newest (bottom) card first
+    expect(cards[0].amountYuan).toBe(4);
+    expect(cards[0].categoryHint).toBe("交通");
+    expect(cards[0].label).toContain("¥4.00");
+    // Older (top) card second
+    expect(cards[1].amountYuan).toBe(13);
+    expect(cards[1].accountHint).toBe("微信");
+    expect(cards[1].label).toContain("¥13.00");
   });
 });

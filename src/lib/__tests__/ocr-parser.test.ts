@@ -143,4 +143,21 @@ describe("Payment Screenshot OCR Parser", () => {
     expect(result.accountHint).toBe("微信");
     expect(result.categoryHint).not.toBe("交通");
   });
+
+  it("returns null on non-payment screens containing ordinary decimals, dates, or versions", () => {
+    const chatOrSettingsSample = `
+      12:36
+      5G 80
+      设置与关于
+      当前周期 11.10 - 12.09
+      版本 v2.19
+      电池健康 98.50%
+      缓存大小 12.80 MB
+      今日天气 23.50℃
+      评分 4.95分
+      8.163.107.105
+    `;
+    const result = parsePaymentOcrText(chatOrSettingsSample);
+    expect(result.amountYuan).toBeNull();
+  });
 });

@@ -79,17 +79,30 @@ const BOILERPLATE_LINES = new Set([
   "支付说明",
 ]);
 
+const PAYMENT_CONTEXT_PATTERN =
+  /(支付|付款|收款|账单|交易|消费|转账|实付|应付|零钱|微信|支付宝|花呗|余额宝|银行|信用卡|储蓄卡|群收款|财付通|订单|收款方|商户|凭证|退款|红包)/;
+
+const NON_MONETARY_LINE_PATTERN =
+  /(%|KB|MB|GB|TB|km|公里|米|℃|°|评分|星|版本|iOS|Android|http|www\.|\.com|\.cn|\d+\.\d+\.\d+)/i;
+
 function normalizeText(input: string): string {
-  return input
+  const base = input
     // Normalize typographic minus / dash variants to ASCII '-'
     .replace(/[\u2212\u2013\u2014\u2012\u2015\uFF0D]/g, "-")
     // Normalize full-width digits and dot
     .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .replace(/．/g, ".")
     // Fix stray spaces around decimal dot like "1 . 00" or "1. 00"
-    .replace(/(\d)\s*\.\s*(\d{1,2})(?!\d)/g, "$1.$2")
-    // Normalize common iOS OCR misreads of small bold '¥' (Y, V, 羊, 半, *) before a decimal amount
-    .replace(/(^|[\s:：])([YV羊半*])\s*([0-9]{1,7}(?:,[0-9]{3})*\.[0-9]{1,2})(?!\d)/g, "$1¥$3");
+    .replace(/(\d)\s*\.\s*(\d{1,2})(?!\d)/g, "$1.$2");
+
+  // Only normalize OCR misreads of '¥' (Y, V, 羊, 半, *) when the screen actually has payment context
+  if (PAYMENT_CONTEXT_PATTERN.test(base)) {
+    return base.replace(
+      /(^|[\s:：])([YV羊半*])\s*([0-9]{1,7}(?:,[0-9]{3})*\.[0-9]{1,2})(?!\d)/g,
+      "$1¥$3"
+    );
+  }
+  return base;
 }
 
 const AMOUNT_REGEX_YUAN = /[¥￥]\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
@@ -99,7 +112,10 @@ const ACTUAL_PAID_PATTERN =
 const PER_SHARE_PATTERN =
   /(?:本人应付|每份金额|每人应付)\s*[:：]?\s*[¥￥]?\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
 
-function extractAmountYuan(lines: string[]): number | null {
+function extractAmountYuan(lines: string[], hasPaymentCtx?: boolean): number | null {
+  const full = lines.join("\n");
+  const isPaymentPage = hasPaymentCtx ?? PAYMENT_CONTEXT_PATTERN.test(full);
+
   // Pass 0a: Explicit actual-paid amount ("已支付¥205.44", "实付 ¥39.90")
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -138,9 +154,15 @@ function extractAmountYuan(lines: string[]): number | null {
     }
   }
 
+  // Guard: without any payment context AND without ¥/￥, never guess bare numbers as money
+  if (!isPaymentPage) {
+    return null;
+  }
+
   // Pass 2: Standalone signed or decimal monetary line like "-9.90", "- 9.90", "38.50", "38.50元"
   for (const line of lines) {
     if (SKIP_AMOUNT_LINE_PATTERN.test(line)) continue;
+    if (NON_MONETARY_LINE_PATTERN.test(line)) continue;
     if (line.includes(":") || line.includes("：") || line.includes("%")) continue;
     const m = line.match(/^[-+]?\s*([0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{1,2})\s*元?$/);
     if (m) {
@@ -149,21 +171,22 @@ function extractAmountYuan(lines: string[]): number | null {
     }
   }
 
-  // Pass 3: Inline decimal amount like "广州市现磨咖啡 -9.90" or "Y1.00" with 2 decimals
+  // Pass 3: Inline signed decimal amount like "广州市现磨咖啡 -9.90" (requires sign or currency context)
   for (const line of lines) {
     if (SKIP_AMOUNT_LINE_PATTERN.test(line)) continue;
+    if (NON_MONETARY_LINE_PATTERN.test(line)) continue;
     if (/^\d{4}[-/年]/.test(line)) continue;
-    if (/\d+\.\d+\.\d+/.test(line)) continue; // skip version strings like 1.0.0
-    const m = line.match(/(?:^|[^\d.])([0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{2})(?:\s*元|\b|$)/);
+    const m = line.match(/(?:^|[\s\-+¥￥])([0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{2})(?:\s*元|\b|$)/);
     if (m) {
       const val = Number(m[1].replace(/,/g, ""));
       if (Number.isFinite(val) && val > 0) return val;
     }
   }
 
-  // Pass 4: Any "XX元" pattern
+  // Pass 4: Any "XX元" pattern (only on payment-context pages)
   for (const line of lines) {
     if (SKIP_AMOUNT_LINE_PATTERN.test(line)) continue;
+    if (NON_MONETARY_LINE_PATTERN.test(line)) continue;
     const m = line.match(/([0-9]{1,6}(?:\.[0-9]{1,2})?)\s*元/);
     if (m) {
       const val = Number(m[1]);

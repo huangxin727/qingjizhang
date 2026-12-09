@@ -231,4 +231,91 @@ describe("Payment Screenshot OCR Parser", () => {
     expect(cards[1].accountHint).toBe("微信");
     expect(cards[1].label).toContain("¥13.00");
   });
+
+  it("parses Alipay payment success screen with 账户余额 and ignores promo red-packet banner", () => {
+    const sample = `
+      09:12
+      支付成功
+      19.90元
+      收款方 瑞幸咖啡
+      付款方式 账户余额
+      蚂蚁积分 +10
+      最高立减 88.00元
+      完成
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.type).toBe("expense");
+    expect(result.amountYuan).toBe(19.9);
+    expect(result.accountHint).toBe("支付宝");
+    expect(result.categoryHint).toBe("餐饮");
+    expect(result.merchant).toBe("瑞幸咖啡");
+  });
+
+  it("parses Alipay bill detail screen using 商品说明 and 账单分类", () => {
+    const sample = `
+      账单详情
+      山姆会员商店
+      -128.50
+      交易成功
+      付款方式 花呗
+      商品说明 山姆日常采购
+      账单分类 日用百货
+      创建时间 2026-12-09 09:10:00
+    `;
+    const result = parsePaymentOcrText(sample);
+    expect(result.type).toBe("expense");
+    expect(result.amountYuan).toBe(128.5);
+    expect(result.accountHint).toBe("支付宝");
+    expect(result.merchant).toBe("山姆日常采购");
+  });
+
+  it("extracts multiple bills from Alipay 支付助手 message feed", () => {
+    const sample = `
+      09:15
+      支付助手
+      昨天 18:30
+      付款成功
+      ¥4.00
+      付款方式 余额宝
+      收款方 广州地铁乘车码
+      查看详情
+      今天 08:45
+      付款成功
+      ¥19.90
+      付款方式 花呗
+      收款方 瑞幸咖啡
+      查看详情
+    `;
+    const cards = parseAllPaymentOcrCards(sample);
+    expect(cards.length).toBe(2);
+    expect(cards[0].amountYuan).toBe(19.9);
+    expect(cards[0].accountHint).toBe("支付宝");
+    expect(cards[0].categoryHint).toBe("餐饮");
+    expect(cards[1].amountYuan).toBe(4);
+    expect(cards[1].accountHint).toBe("支付宝");
+    expect(cards[1].categoryHint).toBe("交通");
+  });
+
+  it("extracts multiple bills from Alipay 账单 list while ignoring monthly summary totals", () => {
+    const sample = `
+      账单
+      2026年12月
+      支出 ¥328.50
+      收入 ¥0.00
+      瑞幸咖啡
+      餐饮美食
+      今天 08:45
+      -19.90
+      广州地铁乘车码
+      交通出行
+      昨天 18:30
+      -4.00
+    `;
+    const cards = parseAllPaymentOcrCards(sample);
+    expect(cards.length).toBe(2);
+    expect(cards[0].amountYuan).toBe(19.9);
+    expect(cards[0].categoryHint).toBe("餐饮");
+    expect(cards[1].amountYuan).toBe(4);
+    expect(cards[1].categoryHint).toBe("交通");
+  });
 });

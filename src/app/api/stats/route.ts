@@ -10,8 +10,10 @@ import {
 import {
   computeAccountsSummary,
   getBillingCycleStartDay,
+  getDailyBudgetCategoryIds,
   isExternalTransfer,
   isOutflowTransaction,
+  isTransactionInDailyBudget,
 } from "@/lib/ledger-service";
 import { getAuthContext, unauthorizedResponse } from "@/lib/request-context";
 
@@ -54,7 +56,7 @@ export async function GET(request: NextRequest) {
     const range =
       period === "year" ? getYearRange(value) : getCycleRange(value, startDay);
 
-    const [rows, allCategories, allAccounts] = await Promise.all([
+    const [rows, allCategories, allAccounts, dailyBudgetCategoryIds] = await Promise.all([
       db
         .select()
         .from(transactions)
@@ -72,6 +74,7 @@ export async function GET(request: NextRequest) {
         .from(accounts)
         .where(eq(accounts.ledgerId, ledgerId))
         .orderBy(asc(accounts.createdAt)),
+      getDailyBudgetCategoryIds(db, ledgerId),
     ]);
 
     const catMap = new Map(allCategories.map((c) => [c.id, c]));
@@ -194,8 +197,9 @@ export async function GET(request: NextRequest) {
         }
         expenseCatAgg.set(cid, agg);
 
-        // Daily budget expense (pure expense, excluding external transfers)
-        if (r.type === "expense") {
+        // Daily budget expense (filtered by ledger's configured dailyBudgetCategoryIds;
+        // defaults to all pure expense categories excluding external transfers when unset)
+        if (isTransactionInDailyBudget(r, dailyBudgetCategoryIds)) {
           totalDailyExpense += r.amount;
           dailyExpenseCount += 1;
           if (bucket) bucket.dailyExpense += r.amount;
@@ -358,6 +362,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       period,
       value,
+      dailyBudgetCategoryIds,
       summary: {
         totalExpense,
         totalDailyExpense,

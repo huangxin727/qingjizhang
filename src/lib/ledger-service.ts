@@ -69,6 +69,90 @@ export interface CreateTransactionInput {
   occurredAt?: Date;
 }
 
+export const EXTERNAL_TRANSFER_CATEGORY_ID = "__external_transfer__";
+
+function dailyBudgetCategoriesKey(ledgerId: string): string {
+  return `daily_budget_categories:${ledgerId}`;
+}
+
+/**
+ * Returns the configured category IDs included in Daily Budget statistics for a ledger.
+ * Returns `null` when unset (default: all `type === "expense"` categories, excluding external transfers).
+ */
+export async function getDailyBudgetCategoryIds(
+  db: AppDatabase,
+  ledgerId: string = DEFAULT_LEDGER_ID
+): Promise<string[] | null> {
+  try {
+    const rows = await db
+      .select({ value: appSettings.value })
+      .from(appSettings)
+      .where(eq(appSettings.key, dailyBudgetCategoriesKey(ledgerId)))
+      .limit(1);
+    const raw = rows[0]?.value;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((id): id is string => typeof id === "string" && id.length > 0);
+    }
+  } catch {
+    // fallback to default
+  }
+  return null;
+}
+
+export async function setDailyBudgetCategoryIds(
+  db: AppDatabase,
+  ledgerId: string,
+  categoryIds: string[] | null
+): Promise<string[] | null> {
+  const key = dailyBudgetCategoriesKey(ledgerId);
+  if (categoryIds === null) {
+    await db.delete(appSettings).where(eq(appSettings.key, key));
+    return null;
+  }
+  const unique = Array.from(
+    new Set(categoryIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0))
+  );
+  const serialized = JSON.stringify(unique);
+  const existing = await db
+    .select({ key: appSettings.key })
+    .from(appSettings)
+    .where(eq(appSettings.key, key))
+    .limit(1);
+  if (existing[0]) {
+    await db
+      .update(appSettings)
+      .set({ value: serialized, updatedAt: new Date() })
+      .where(eq(appSettings.key, key));
+  } else {
+    await db.insert(appSettings).values({
+      key,
+      value: serialized,
+      updatedAt: new Date(),
+    });
+  }
+  return unique;
+}
+
+export function isTransactionInDailyBudget(
+  tx: { type: string; categoryId?: string | null; toAccountId?: string | null },
+  dailyBudgetCategoryIds: string[] | null
+): boolean {
+  if (tx.type === "income") return false;
+  if (tx.type === "transfer" && tx.toAccountId) return false;
+  if (dailyBudgetCategoryIds === null) {
+    return tx.type === "expense";
+  }
+  if (isExternalTransfer(tx)) {
+    return dailyBudgetCategoryIds.includes(EXTERNAL_TRANSFER_CATEGORY_ID);
+  }
+  if (tx.type === "expense") {
+    return dailyBudgetCategoryIds.includes(tx.categoryId ?? "__uncategorized__");
+  }
+  return false;
+}
+
 export function isExternalTransfer(tx: { type: string; toAccountId?: string | null }): boolean {
   return tx.type === "transfer" && !tx.toAccountId;
 }
@@ -155,29 +239,47 @@ export async function getMonthlyBudgetSummary(
       : await getBillingCycleStartDay(db, ledgerId);
   const { start, end, daysInCycle } = getCycleRange(monthStr, startDay);
 
-  // Fetch budgets, period expenses, and categories in parallel
-  const [allBudgets, monthExpenses, allCats] = await Promise.all([
-    db
-      .select()
-      .from(budgets)
-      .where(and(eq(budgets.ledgerId, ledgerId), sql`${budgets.month} IN (${monthStr}, 'default')`)),
-    db
-      .select({
-        categoryId: transactions.categoryId,
-        total: sql<number>`COALESCE(SUM(${transactions.amount}), 0)::int`,
-      })
-      .from(transactions)
-      .where(
-        and(
-          eq(transactions.ledgerId, ledgerId),
-          eq(transactions.type, "expense"),
-          gte(transactions.occurredAt, start),
-          lt(transactions.occurredAt, end)
+  // Fetch budgets, period expenses, external transfers, categories, and daily budget scope in parallel
+  const [allBudgets, monthExpenses, externalTransferRows, allCats, dailyBudgetCategoryIds] =
+    await Promise.all([
+      db
+        .select()
+        .from(budgets)
+        .where(
+          and(eq(budgets.ledgerId, ledgerId), sql`${budgets.month} IN (${monthStr}, 'default')`)
+        ),
+      db
+        .select({
+          categoryId: transactions.categoryId,
+          total: sql<number>`COALESCE(SUM(${transactions.amount}), 0)::int`,
+        })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.ledgerId, ledgerId),
+            eq(transactions.type, "expense"),
+            gte(transactions.occurredAt, start),
+            lt(transactions.occurredAt, end)
+          )
         )
-      )
-      .groupBy(transactions.categoryId),
-    db.select().from(categories).where(eq(categories.ledgerId, ledgerId)),
-  ]);
+        .groupBy(transactions.categoryId),
+      db
+        .select({
+          total: sql<number>`COALESCE(SUM(${transactions.amount}), 0)::int`,
+        })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.ledgerId, ledgerId),
+            eq(transactions.type, "transfer"),
+            sql`${transactions.toAccountId} IS NULL`,
+            gte(transactions.occurredAt, start),
+            lt(transactions.occurredAt, end)
+          )
+        ),
+      db.select().from(categories).where(eq(categories.ledgerId, ledgerId)),
+      getDailyBudgetCategoryIds(db, ledgerId),
+    ]);
 
   // Resolve effective budgets: month-specific overrides 'default'
   const effectiveMap = new Map<string, { id: string; categoryId: string | null; amount: number; month: string }>();
@@ -198,10 +300,21 @@ export async function getMonthlyBudgetSummary(
   const spentByCategory = new Map<string, number>();
   for (const row of monthExpenses) {
     const val = Number(row.total) || 0;
-    totalSpent += val;
     if (row.categoryId) {
       spentByCategory.set(row.categoryId, val);
     }
+    if (
+      dailyBudgetCategoryIds === null ||
+      dailyBudgetCategoryIds.includes(row.categoryId ?? "__uncategorized__")
+    ) {
+      totalSpent += val;
+    }
+  }
+  if (
+    dailyBudgetCategoryIds !== null &&
+    dailyBudgetCategoryIds.includes(EXTERNAL_TRANSFER_CATEGORY_ID)
+  ) {
+    totalSpent += Number(externalTransferRows[0]?.total) || 0;
   }
 
   const catMap = new Map(allCats.map((c) => [c.id, c]));

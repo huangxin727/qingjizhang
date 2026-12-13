@@ -14,11 +14,15 @@ import {
   computeAccountsSummary,
   createTransactionWithBalance,
   deleteTransactionWithBalance,
+  EXTERNAL_TRANSFER_CATEGORY_ID,
+  getDailyBudgetCategoryIds,
   getMonthlyBudgetSummary,
   isExternalTransfer,
   isOutflowTransaction,
+  isTransactionInDailyBudget,
   parseCsvTransactions,
   serializeTransactionsToCsv,
+  setDailyBudgetCategoryIds,
   updateTransactionWithBalance,
 } from "@/lib/ledger-service";
 
@@ -247,5 +251,43 @@ describe("Ledger Core Logic & Balance Integrity", () => {
     expect(parsed[0].amountCents).toBe(4250);
     expect(parsed[0].categoryName).toBe("餐饮");
     expect(parsed[0].note).toBe("拉面,加蛋");
+  });
+
+  it("filters daily budget stats and monthly total budget by configured categories", async () => {
+    const db = await getDb();
+    const cycleKey = getCycleKeyForDate(new Date(), 10);
+
+    // Default (null): all expense categories included, external transfers excluded
+    expect(await getDailyBudgetCategoryIds(db, "ldg_default")).toBeNull();
+    expect(isTransactionInDailyBudget({ type: "expense", categoryId: "cat_food" }, null)).toBe(true);
+    expect(isTransactionInDailyBudget({ type: "transfer", toAccountId: null }, null)).toBe(false);
+    expect(isTransactionInDailyBudget({ type: "transfer", toAccountId: "acc_bank" }, null)).toBe(false);
+
+    // Custom subset: only cat_transport + external transfer
+    const saved = await setDailyBudgetCategoryIds(db, "ldg_default", [
+      "cat_transport",
+      EXTERNAL_TRANSFER_CATEGORY_ID,
+    ]);
+    expect(saved).toEqual(["cat_transport", EXTERNAL_TRANSFER_CATEGORY_ID]);
+    expect(await getDailyBudgetCategoryIds(db, "ldg_default")).toEqual([
+      "cat_transport",
+      EXTERNAL_TRANSFER_CATEGORY_ID,
+    ]);
+
+    expect(isTransactionInDailyBudget({ type: "expense", categoryId: "cat_food" }, saved)).toBe(false);
+    expect(isTransactionInDailyBudget({ type: "expense", categoryId: "cat_transport" }, saved)).toBe(true);
+    expect(isTransactionInDailyBudget({ type: "transfer", toAccountId: null }, saved)).toBe(true);
+    expect(isTransactionInDailyBudget({ type: "transfer", toAccountId: "acc_bank" }, saved)).toBe(false);
+
+    // Earlier test added ¥110.00 in cat_food; with only cat_transport + external_transfer selected,
+    // total monthly budget spent should now exclude cat_food (0)
+    const filteredSummary = await getMonthlyBudgetSummary(db, cycleKey, 10, "ldg_default");
+    expect(filteredSummary.total.spent).toBe(0);
+
+    // Reset back to default (null)
+    await setDailyBudgetCategoryIds(db, "ldg_default", null);
+    expect(await getDailyBudgetCategoryIds(db, "ldg_default")).toBeNull();
+    const restoredSummary = await getMonthlyBudgetSummary(db, cycleKey, 10, "ldg_default");
+    expect(restoredSummary.total.spent).toBe(11000);
   });
 });

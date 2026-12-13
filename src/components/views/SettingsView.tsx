@@ -19,6 +19,8 @@ import {
   Users,
   BookOpen,
   UserCheck,
+  SlidersHorizontal,
+  Check,
 } from "lucide-react";
 import { useApp } from "@/components/AppShell";
 import { IconBadge, AVAILABLE_ICONS } from "@/components/IconBadge";
@@ -180,22 +182,76 @@ export default function SettingsPage() {
   const [newCatIcon, setNewCatIcon] = useState("coffee");
   const [origin, setOrigin] = useState("");
   const [importing, setImporting] = useState(false);
+  const [dailyBudgetCategoryIds, setDailyBudgetCategoryIds] = useState<string[] | null>(() => {
+    const cached = getCached<{ dailyBudgetCategoryIds?: string[] | null }>("/api/settings");
+    return cached?.dailyBudgetCategoryIds ?? null;
+  });
+  const [savingDailyBudgetCats, setSavingDailyBudgetCats] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
-      const [h, c] = await Promise.all([
+      const [h, c, s] = await Promise.all([
         fetchWithCache<{ dbMode: string; authEnabled: boolean; shortcutTokenConfigured: boolean }>(
           "/api/health",
           { force: true }
         ),
         fetchWithCache<{ categories?: CategoryItem[] }>("/api/categories", { force: true }),
+        fetchWithCache<{ dailyBudgetCategoryIds?: string[] | null }>("/api/settings", {
+          force: true,
+        }),
       ]);
       setHealth(h);
       setCategories(c.categories ?? []);
+      setDailyBudgetCategoryIds(s.dailyBudgetCategoryIds ?? null);
     } catch {
       // ignore
     }
   }, []);
+
+  const expenseCategories = categories.filter((c) => c.type === "expense");
+
+  const isDailyBudgetCatSelected = (id: string) => {
+    if (dailyBudgetCategoryIds === null) {
+      return id !== "__external_transfer__";
+    }
+    return dailyBudgetCategoryIds.includes(id);
+  };
+
+  const saveDailyBudgetCategories = async (next: string[] | null, toastMsg: string) => {
+    setDailyBudgetCategoryIds(next);
+    setSavingDailyBudgetCats(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dailyBudgetCategoryIds: next }),
+      });
+      if (!res.ok) {
+        showToast("保存统计范围失败", "warning");
+        return;
+      }
+      showToast(toastMsg);
+      triggerRefresh();
+    } catch {
+      showToast("网络异常", "warning");
+    } finally {
+      setSavingDailyBudgetCats(false);
+    }
+  };
+
+  const handleToggleDailyBudgetCat = (id: string) => {
+    const base =
+      dailyBudgetCategoryIds === null
+        ? expenseCategories.map((c) => c.id)
+        : [...dailyBudgetCategoryIds];
+    const exists = base.includes(id);
+    const next = exists ? base.filter((x) => x !== id) : [...base, id];
+    if (next.length === 0) {
+      showToast("至少保留 1 个统计类型", "warning");
+      return;
+    }
+    void saveDailyBudgetCategories(next, `已更新日常预算范围（${next.length} 项）`);
+  };
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -518,6 +574,80 @@ export default function SettingsPage() {
             ? `（每月 ${billingCycleStartDay} 日至次月 ${billingCycleStartDay - 1} 日）`
             : "（自然月 1 日至月末）"}
         </p>
+      </section>
+
+      {/* Daily Budget Scope Setting */}
+      <section className="space-y-3 pt-2 border-t border-hairline">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <SlidersHorizontal size={15} strokeWidth={1.75} className="text-ink" />
+            <h2 className="text-sm font-semibold text-ink">日常预算统计类型</h2>
+          </div>
+          <span className="text-[11px] text-ink-muted tabular-nums">
+            {dailyBudgetCategoryIds === null
+              ? "默认（全部日常消费）"
+              : `已选 ${dailyBudgetCategoryIds.length} 项`}
+          </span>
+        </div>
+
+        <p className="text-xs text-ink-muted">
+          勾选计入「日常预算」报表与月度总预算的支出类型，未勾选的分类仅计入总支出。
+        </p>
+
+        <div className="flex flex-wrap gap-1.5">
+          {expenseCategories.map((cat) => {
+            const selected = isDailyBudgetCatSelected(cat.id);
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                disabled={savingDailyBudgetCats}
+                onClick={() => handleToggleDailyBudgetCat(cat.id)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  selected
+                    ? "bg-ink text-paper"
+                    : "bg-stone-panel text-ink-muted hover:text-ink"
+                }`}
+              >
+                {selected && <Check size={12} strokeWidth={2.25} />}
+                <span>{cat.name}</span>
+              </button>
+            );
+          })}
+          {(() => {
+            const selected = isDailyBudgetCatSelected("__external_transfer__");
+            return (
+              <button
+                type="button"
+                disabled={savingDailyBudgetCats}
+                onClick={() => handleToggleDailyBudgetCat("__external_transfer__")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                  selected
+                    ? "bg-ink text-paper"
+                    : "bg-stone-panel text-ink-muted hover:text-ink"
+                }`}
+              >
+                {selected && <Check size={12} strokeWidth={2.25} />}
+                <span>转账给他人</span>
+              </button>
+            );
+          })()}
+        </div>
+
+        {dailyBudgetCategoryIds !== null && (
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              disabled={savingDailyBudgetCats}
+              onClick={() =>
+                void saveDailyBudgetCategories(null, "已恢复默认（全部日常消费，不含转给他人）")
+              }
+              className="text-xs text-cobalt font-medium"
+            >
+              恢复默认（全部日常消费）
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Custom Category Management */}

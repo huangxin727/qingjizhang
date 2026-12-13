@@ -15,7 +15,14 @@ import {
   Tooltip,
   CartesianGrid,
 } from "recharts";
-import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useApp } from "@/components/AppShell";
 import { IconBadge } from "@/components/IconBadge";
 import { fetchWithCache, getCached } from "@/lib/client-cache";
@@ -249,6 +256,7 @@ interface LiabilitySlice {
 interface StatsResponse {
   period: "month" | "year";
   value: string;
+  dailyBudgetCategoryIds?: string[] | null;
   summary: {
     totalExpense: number;
     totalDailyExpense?: number;
@@ -363,6 +371,9 @@ export default function StatsPage() {
   const [catBudgetModal, setCatBudgetModal] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState("");
   const [budgetAmountInput, setBudgetAmountInput] = useState("");
+  const [dailyScopeModal, setDailyScopeModal] = useState(false);
+  const [draftDailyCats, setDraftDailyCats] = useState<string[] | null>(null);
+  const [savingDailyScope, setSavingDailyScope] = useState(false);
 
   const activeValue = period === "month" ? monthValue : yearValue;
 
@@ -445,9 +456,61 @@ export default function StatsPage() {
   const positiveAssetSlices = (stats?.assetBreakdown ?? []).filter((a) => a.balance > 0);
   const liabilitySlices = stats?.liabilityBreakdown ?? [];
 
+  const openDailyScopeModal = () => {
+    setDraftDailyCats(stats?.dailyBudgetCategoryIds ?? null);
+    setDailyScopeModal(true);
+  };
+
+  const isDraftDailyCatSelected = (id: string) => {
+    if (draftDailyCats === null) return id !== "__external_transfer__";
+    return draftDailyCats.includes(id);
+  };
+
+  const toggleDraftDailyCat = (id: string) => {
+    const base =
+      draftDailyCats === null ? expenseCats.map((c) => c.id) : [...draftDailyCats];
+    const next = base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+    if (next.length === 0) {
+      showToast("至少保留 1 个统计类型", "warning");
+      return;
+    }
+    setDraftDailyCats(next);
+  };
+
+  const handleSaveDailyScope = async () => {
+    setSavingDailyScope(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dailyBudgetCategoryIds: draftDailyCats }),
+      });
+      if (!res.ok) {
+        showToast("保存统计范围失败", "warning");
+        return;
+      }
+      setDailyScopeModal(false);
+      showToast(
+        draftDailyCats === null
+          ? "已恢复默认（全部日常消费）"
+          : `已更新日常预算范围（${draftDailyCats.length} 项）`
+      );
+      triggerRefresh();
+    } catch {
+      showToast("网络异常", "warning");
+    } finally {
+      setSavingDailyScope(false);
+    }
+  };
+
+  const dailyScopeDesc =
+    stats?.dailyBudgetCategoryIds && stats.dailyBudgetCategoryIds.length > 0
+      ? `已自定义 ${stats.dailyBudgetCategoryIds.length} 个统计类型`
+      : "不含转给他人";
+
   const REPORT_TABS: ReportTab[] = ["overview", "category", "account"];
   const swipeHandlers = useHorizontalSwipe({
-    disabled: catBudgetModal,
+    disabled: catBudgetModal || dailyScopeModal,
     onSwipeLeft: () => {
       setReportTab((cur) => {
         const idx = REPORT_TABS.indexOf(cur);
@@ -633,7 +696,7 @@ export default function StatsPage() {
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-ink-muted">日常预算支出</p>
                 <p className="text-[11px] text-ink-subtle mt-0.5 tabular-nums truncate">
-                  不含转给他人 · 日均 ¥{formatMoney(stats?.summary.dailyAverageDailyExpense ?? 0)} ·{" "}
+                  {dailyScopeDesc} · 日均 ¥{formatMoney(stats?.summary.dailyAverageDailyExpense ?? 0)} ·{" "}
                   {stats?.summary.dailyExpenseCount ?? 0} 笔
                 </p>
               </div>
@@ -1048,9 +1111,21 @@ export default function StatsPage() {
           </div>
 
           {txType === "daily" && (
-            <p className="text-[11px] text-ink-muted -mt-2">
-              仅统计日常消费（不含转给他人），与月度预算口径一致
-            </p>
+            <div className="flex items-center justify-between gap-2 -mt-2">
+              <p className="text-[11px] text-ink-muted truncate">
+                {stats?.dailyBudgetCategoryIds && stats.dailyBudgetCategoryIds.length > 0
+                  ? `当前统计已选 ${stats.dailyBudgetCategoryIds.length} 个类型 · 与月度总预算同步`
+                  : "默认统计全部日常消费（不含转给他人）"}
+              </p>
+              <button
+                type="button"
+                onClick={openDailyScopeModal}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-cobalt shrink-0"
+              >
+                <SlidersHorizontal size={12} strokeWidth={1.75} />
+                设置类型
+              </button>
+            </div>
           )}
 
           {activeBreakdown.length === 0 ? (
@@ -1370,6 +1445,83 @@ export default function StatsPage() {
                 className="flex-1 py-2.5 rounded-md bg-cobalt text-paper text-xs font-medium"
               >
                 保存预算
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Daily Budget Scope Modal */}
+      {dailyScopeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 px-5">
+          <div className="w-full max-w-sm bg-paper border border-hairline rounded-lg p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-ink">设置日常预算统计类型</h3>
+              {draftDailyCats !== null && (
+                <button
+                  type="button"
+                  onClick={() => setDraftDailyCats(null)}
+                  className="text-xs text-cobalt font-medium"
+                >
+                  恢复默认
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-ink-muted">
+              勾选计入「日常预算」与月度总预算的消费分类，未勾选的分类仍保留在「总支出」中。
+            </p>
+            <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto py-1">
+              {expenseCats.map((cat) => {
+                const selected = isDraftDailyCatSelected(cat.id);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => toggleDraftDailyCat(cat.id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                      selected
+                        ? "bg-ink text-paper"
+                        : "bg-stone-panel text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {selected && <Check size={12} strokeWidth={2.25} />}
+                    <span>{cat.name}</span>
+                  </button>
+                );
+              })}
+              {(() => {
+                const selected = isDraftDailyCatSelected("__external_transfer__");
+                return (
+                  <button
+                    type="button"
+                    onClick={() => toggleDraftDailyCat("__external_transfer__")}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                      selected
+                        ? "bg-ink text-paper"
+                        : "bg-stone-panel text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {selected && <Check size={12} strokeWidth={2.25} />}
+                    <span>转账给他人</span>
+                  </button>
+                );
+              })()}
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDailyScopeModal(false)}
+                className="flex-1 py-2.5 rounded-md bg-stone-panel text-ink text-xs font-medium"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={savingDailyScope}
+                onClick={handleSaveDailyScope}
+                className="flex-1 py-2.5 rounded-md bg-cobalt text-paper text-xs font-medium disabled:opacity-50"
+              >
+                {savingDailyScope ? "保存中..." : "保存设置"}
               </button>
             </div>
           </div>

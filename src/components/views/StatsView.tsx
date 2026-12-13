@@ -251,12 +251,15 @@ interface StatsResponse {
   value: string;
   summary: {
     totalExpense: number;
+    totalDailyExpense?: number;
     totalIncome: number;
     balance: number;
     dailyAverageExpense: number;
+    dailyAverageDailyExpense?: number;
     savingsRate: number | null;
     txCount: number;
     expenseCount: number;
+    dailyExpenseCount?: number;
     incomeCount: number;
     maxExpense: {
       amount: number;
@@ -267,6 +270,7 @@ interface StatsResponse {
   };
   categoryBreakdown: CategorySlice[];
   expenseBreakdown: CategorySlice[];
+  dailyExpenseBreakdown?: CategorySlice[];
   incomeBreakdown: CategorySlice[];
   accountBreakdown: AccountFlowItem[];
   assetSummary: {
@@ -276,7 +280,13 @@ interface StatsResponse {
   };
   assetBreakdown: AssetSlice[];
   liabilityBreakdown: LiabilitySlice[];
-  trend: Array<{ label: string; expense: number; income: number; balance: number }>;
+  trend: Array<{
+    label: string;
+    expense: number;
+    dailyExpense?: number;
+    income: number;
+    balance: number;
+  }>;
 }
 
 interface BudgetResponse {
@@ -323,7 +333,8 @@ export default function StatsPage() {
     getCycleKeyForDate(new Date(), billingCycleStartDay)
   );
   const [yearValue, setYearValue] = useState(() => String(new Date().getFullYear()));
-  const [txType, setTxType] = useState<"expense" | "income">("expense");
+  const [txType, setTxType] = useState<"daily" | "expense" | "income">("expense");
+  const [trendMetric, setTrendMetric] = useState<"expense" | "daily">("expense");
   const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
 
   const prevStartDayRef = useRef(billingCycleStartDay);
@@ -356,7 +367,7 @@ export default function StatsPage() {
   const activeValue = period === "month" ? monthValue : yearValue;
 
   const loadData = useCallback(async () => {
-    const statsUrl = `/api/stats?period=${period}&value=${activeValue}&type=${txType}&startDay=${billingCycleStartDay}`;
+    const statsUrl = `/api/stats?period=${period}&value=${activeValue}&type=expense&startDay=${billingCycleStartDay}`;
     const bdgUrl = `/api/budgets?month=${monthValue}&startDay=${billingCycleStartDay}`;
 
     const cachedStats = getCached<StatsResponse>(statsUrl);
@@ -380,7 +391,7 @@ export default function StatsPage() {
     } catch {
       if (!cachedStats) showToast("加载统计失败", "warning");
     }
-  }, [period, activeValue, txType, monthValue, billingCycleStartDay, showToast]);
+  }, [period, activeValue, monthValue, billingCycleStartDay, showToast]);
 
   useEffect(() => {
     loadData();
@@ -419,11 +430,15 @@ export default function StatsPage() {
 
   const currentCycleKey = getCycleKeyForDate(new Date(), billingCycleStartDay);
   const activeBreakdown =
-    txType === "income"
+    txType === "daily"
+      ? (stats?.dailyExpenseBreakdown ?? [])
+      : txType === "income"
       ? (stats?.incomeBreakdown ?? [])
       : (stats?.expenseBreakdown ?? stats?.categoryBreakdown ?? []);
   const activeTotal =
-    txType === "income"
+    txType === "daily"
+      ? (stats?.summary.totalDailyExpense ?? 0)
+      : txType === "income"
       ? (stats?.summary.totalIncome ?? 0)
       : (stats?.summary.totalExpense ?? 0);
 
@@ -604,15 +619,62 @@ export default function StatsPage() {
                 )}
               </div>
             </div>
+
+            {/* Daily Budget Spending Card */}
+            <button
+              type="button"
+              onClick={() => {
+                setTxType("daily");
+                setExpandedCatId(null);
+                setReportTab("category");
+              }}
+              className="w-full flex items-center justify-between gap-3 bg-stone-panel rounded-md px-3.5 py-2.5 text-left active:bg-stone-deep transition-colors"
+            >
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-ink-muted">日常预算支出</p>
+                <p className="text-[11px] text-ink-subtle mt-0.5 tabular-nums truncate">
+                  不含转给他人 · 日均 ¥{formatMoney(stats?.summary.dailyAverageDailyExpense ?? 0)} ·{" "}
+                  {stats?.summary.dailyExpenseCount ?? 0} 笔
+                </p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <span className="text-sm font-semibold text-ink tabular-nums">
+                  ¥{formatMoney(stats?.summary.totalDailyExpense ?? 0)}
+                </span>
+                <ChevronRight size={14} strokeWidth={1.75} className="text-ink-subtle" />
+              </div>
+            </button>
           </section>
 
           {/* Trend Chart */}
           <section className="space-y-3">
-            <div className="flex items-baseline justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-ink">
-                {period === "month" ? "每日支出趋势" : "月度收支趋势"}
+                {period === "month"
+                  ? trendMetric === "daily"
+                    ? "每日日常预算趋势"
+                    : "每日支出趋势"
+                  : "月度收支趋势"}
               </h2>
-              <div className="flex items-center gap-3 text-[11px] text-ink-subtle">
+              <div className="flex items-center gap-2 text-[11px] text-ink-subtle">
+                {period === "month" && (
+                  <div className="flex bg-stone-panel p-0.5 rounded-md">
+                    {(["expense", "daily"] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setTrendMetric(m)}
+                        className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors ${
+                          trendMetric === m
+                            ? "bg-paper text-ink border border-hairline"
+                            : "text-ink-muted border border-transparent"
+                        }`}
+                      >
+                        {m === "expense" ? "总支出" : "日常预算"}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {period === "year" && (
                   <>
                     <span className="inline-flex items-center gap-1">
@@ -649,7 +711,11 @@ export default function StatsPage() {
                     <Tooltip
                       formatter={(val: number, name: string) => [
                         `¥${Number(val).toFixed(2)}`,
-                        name === "expense" ? "支出" : "收入",
+                        name === "dailyExpense"
+                          ? "日常预算"
+                          : name === "expense"
+                          ? "总支出"
+                          : "收入",
                       ]}
                       contentStyle={{
                         borderRadius: 6,
@@ -660,7 +726,7 @@ export default function StatsPage() {
                       }}
                     />
                     <Bar
-                      dataKey="expense"
+                      dataKey={trendMetric === "daily" ? "dailyExpense" : "expense"}
                       fill="#1D4ED8"
                       radius={[2, 2, 0, 0]}
                       maxBarSize={12}
@@ -952,12 +1018,16 @@ export default function StatsPage() {
       {/* ==================== TAB 2: CATEGORY DRILL-DOWN ==================== */}
       {reportTab === "category" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">
-              {txType === "expense" ? "支出分类排行" : "收入分类排行"}
+              {txType === "daily"
+                ? "日常预算分类排行"
+                : txType === "expense"
+                ? "总支出分类排行"
+                : "收入分类排行"}
             </h2>
-            <div className="flex bg-stone-panel p-0.5 rounded-md">
-              {(["expense", "income"] as const).map((t) => (
+            <div className="flex bg-stone-panel p-0.5 rounded-md shrink-0">
+              {(["daily", "expense", "income"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -965,17 +1035,23 @@ export default function StatsPage() {
                     setTxType(t);
                     setExpandedCatId(null);
                   }}
-                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${
+                  className={`px-2 py-1 text-xs font-medium rounded transition-colors ${
                     txType === t
                       ? "bg-paper text-ink border border-hairline"
                       : "text-ink-muted border border-transparent"
                   }`}
                 >
-                  {t === "expense" ? "支出" : "收入"}
+                  {t === "daily" ? "日常预算" : t === "expense" ? "总支出" : "收入"}
                 </button>
               ))}
             </div>
           </div>
+
+          {txType === "daily" && (
+            <p className="text-[11px] text-ink-muted -mt-2">
+              仅统计日常消费（不含转给他人），与月度预算口径一致
+            </p>
+          )}
 
           {activeBreakdown.length === 0 ? (
             <div className="py-10 text-center text-xs text-ink-muted bg-stone-panel/50 rounded-md">
@@ -997,7 +1073,13 @@ export default function StatsPage() {
                         : SWISS_CHART_PALETTE[(idx + 1) % SWISS_CHART_PALETTE.length]
                       : SWISS_CHART_PALETTE[idx % SWISS_CHART_PALETTE.length],
                 }))}
-                centerLabel={txType === "expense" ? "总支出" : "总收入"}
+                centerLabel={
+                  txType === "daily"
+                    ? "日常消费"
+                    : txType === "income"
+                    ? "总收入"
+                    : "总支出"
+                }
                 centerValue={`¥${formatMoney(activeTotal)}`}
                 centerSub={`${activeBreakdown.length} 个分类`}
               />

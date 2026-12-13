@@ -78,8 +78,10 @@ export async function GET(request: NextRequest) {
     const accMap = new Map(allAccounts.map((a) => [a.id, a]));
 
     let totalExpense = 0;
+    let totalDailyExpense = 0;
     let totalIncome = 0;
     let expenseCount = 0;
+    let dailyExpenseCount = 0;
     let incomeCount = 0;
     let maxExpense: {
       amount: number;
@@ -89,6 +91,7 @@ export async function GET(request: NextRequest) {
     } | null = null;
 
     const expenseCatAgg = new Map<string, CategoryAgg>();
+    const dailyExpenseCatAgg = new Map<string, CategoryAgg>();
     const incomeCatAgg = new Map<string, CategoryAgg>();
     const accountFlowMap = new Map<
       string,
@@ -96,7 +99,10 @@ export async function GET(request: NextRequest) {
     >();
 
     // Trend buckets
-    const trendMap = new Map<string, { label: string; expense: number; income: number }>();
+    const trendMap = new Map<
+      string,
+      { label: string; expense: number; dailyExpense: number; income: number }
+    >();
 
     if (period === "month") {
       const { start, daysInCycle } = getCycleRange(value, startDay);
@@ -105,12 +111,12 @@ export async function GET(request: NextRequest) {
         const key = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, "0")}-${String(
           cur.getDate()
         ).padStart(2, "0")}`;
-        trendMap.set(key, { label: `${cur.getDate()}日`, expense: 0, income: 0 });
+        trendMap.set(key, { label: `${cur.getDate()}日`, expense: 0, dailyExpense: 0, income: 0 });
       }
     } else {
       for (let m = 1; m <= 12; m++) {
         const key = String(m).padStart(2, "0");
-        trendMap.set(key, { label: `${m}月`, expense: 0, income: 0 });
+        trendMap.set(key, { label: `${m}月`, expense: 0, dailyExpense: 0, income: 0 });
       }
     }
 
@@ -187,6 +193,26 @@ export async function GET(request: NextRequest) {
           });
         }
         expenseCatAgg.set(cid, agg);
+
+        // Daily budget expense (pure expense, excluding external transfers)
+        if (r.type === "expense") {
+          totalDailyExpense += r.amount;
+          dailyExpenseCount += 1;
+          if (bucket) bucket.dailyExpense += r.amount;
+          const dAgg = dailyExpenseCatAgg.get(cid) ?? { amount: 0, count: 0, items: [] };
+          dAgg.amount += r.amount;
+          dAgg.count += 1;
+          if (dAgg.items.length < 50) {
+            dAgg.items.push({
+              id: r.id,
+              amount: r.amount,
+              note: r.note || catName,
+              accountName: accName,
+              occurredAt: occurredIso,
+            });
+          }
+          dailyExpenseCatAgg.set(cid, dAgg);
+        }
       } else if (r.type === "income") {
         totalIncome += r.amount;
         incomeCount += 1;
@@ -240,8 +266,14 @@ export async function GET(request: NextRequest) {
         .sort((a, b) => b.amount - a.amount);
 
     const expenseBreakdown = buildBreakdown(expenseCatAgg, totalExpense);
+    const dailyExpenseBreakdown = buildBreakdown(dailyExpenseCatAgg, totalDailyExpense);
     const incomeBreakdown = buildBreakdown(incomeCatAgg, totalIncome);
-    const categoryBreakdown = txType === "income" ? incomeBreakdown : expenseBreakdown;
+    const categoryBreakdown =
+      txType === "income"
+        ? incomeBreakdown
+        : searchParams.get("type") === "daily"
+        ? dailyExpenseBreakdown
+        : expenseBreakdown;
 
     // Account flow breakdown for the period
     const accountBreakdown = allAccounts
@@ -328,17 +360,21 @@ export async function GET(request: NextRequest) {
       value,
       summary: {
         totalExpense,
+        totalDailyExpense,
         totalIncome,
         balance,
         dailyAverageExpense: Math.round(totalExpense / elapsedDays),
+        dailyAverageDailyExpense: Math.round(totalDailyExpense / elapsedDays),
         savingsRate,
         txCount: rows.length,
         expenseCount,
+        dailyExpenseCount,
         incomeCount,
         maxExpense,
       },
       categoryBreakdown,
       expenseBreakdown,
+      dailyExpenseBreakdown,
       incomeBreakdown,
       accountBreakdown,
       assetSummary,
@@ -347,6 +383,7 @@ export async function GET(request: NextRequest) {
       trend: Array.from(trendMap.values()).map((item) => ({
         label: item.label,
         expense: Number((item.expense / 100).toFixed(2)),
+        dailyExpense: Number((item.dailyExpense / 100).toFixed(2)),
         income: Number((item.income / 100).toFixed(2)),
         balance: Number(((item.income - item.expense) / 100).toFixed(2)),
       })),

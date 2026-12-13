@@ -167,7 +167,7 @@ function normalizeText(input: string): string {
 
 const AMOUNT_REGEX_YUAN = /[¥￥]\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
 const SKIP_AMOUNT_LINE_PATTERN =
-  /(优惠|立减|满减|折扣|原价|红包|抵扣|免减|商品总价|订单总额|总计|共\s*[¥￥]|均摊为|待付金额|待支付|支出\s*[¥￥]|收入\s*[¥￥]|本月支出|统计支出|总支出|总收入|最高立减|立享|返现|积分|能量|花呗分期|免息)/;
+  /(优惠|立减|满减|折扣|原价|红包|抵扣|免减|商品总价|订单总额|总计|共\s*[¥￥]|均摊为|待付金额|待支付|支出\s*[¥￥]|收入\s*[¥￥]|本月支出|统计支出|较上月|较去年|总支出|总收入|最高立减|立享|返现|积分|能量|花呗分期|免息)/;
 const ACTUAL_PAID_PATTERN =
   /(?:已支付|实付款|实付金额|实际支付|实付)\s*[:：]?\s*[¥￥]?\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
 const PER_SHARE_PATTERN =
@@ -374,16 +374,18 @@ function extractMerchant(lines: string[]): string {
   const amountIdx = findAmountLineIndex(lines);
   if (amountIdx > 0) {
     for (let j = amountIdx - 1; j >= Math.max(0, amountIdx - 3); j--) {
-      if (!isStatusBarOrNoise(lines[j])) {
-        return lines[j].slice(0, 40);
+      const cleaned = stripTrailingTimestamp(lines[j]);
+      if (cleaned && !isStatusBarOrNoise(cleaned)) {
+        return cleaned.slice(0, 40);
       }
     }
   }
 
   // Pass 3: Fallback to first clean meaningful line
   for (const line of lines) {
-    if (!isStatusBarOrNoise(line)) {
-      return line.slice(0, 40);
+    const cleaned = stripTrailingTimestamp(line);
+    if (cleaned && !isStatusBarOrNoise(cleaned)) {
+      return cleaned.slice(0, 40);
     }
   }
 
@@ -483,6 +485,25 @@ function isChatTimestampDivider(line: string): boolean {
     /^\d{1,2}月\d{1,2}日\s*\d{1,2}[:：]\d{2}$/.test(line) ||
     /^\d{4}年\d{1,2}月\d{1,2}日\s*\d{1,2}[:：]\d{2}$/.test(line) ||
     /^\d{1,2}[:：]\d{2}$/.test(line)
+  );
+}
+
+function stripTrailingTimestamp(line: string): string {
+  return line
+    .replace(
+      /\s*(?:昨天|今天|前天|星期[一二三四五六日天]|周[一二三四五六日天])\s*\d{1,2}[:：]\d{2}.*$/,
+      ""
+    )
+    .replace(/\s*[·.…]{2,}$/, "")
+    .trim();
+}
+
+function hasAlipayCardTimestamp(line: string): boolean {
+  if (line.length > 28) return false;
+  if (/^(?:支付时间|付款时间|创建时间|交易时间|乘车时间|用车时间)/.test(line)) return false;
+  return (
+    isChatTimestampDivider(line) ||
+    /(?:昨天|今天|前天|星期[一二三四五六日天]|周[一二三四五六日天])\s*\d{1,2}[:：]\d{2}/.test(line)
   );
 }
 
@@ -595,18 +616,23 @@ function splitFeedCards(lines: string[]): string[][] {
     }
   }
 
-  // 2) Alipay「支付消息」feed (newest at TOP; merchant title sits 1 line ABOVE each timestamp)
+  // 2) Alipay「支付消息」feed (newest at TOP; merchant title sits 1 line ABOVE or on same line as timestamp)
   const isAlipayPayMessages =
     /支付消息/.test(full) || /\d+月统计支出/.test(full);
   if (isAlipayPayMessages) {
     const dividerIndices: number[] = [];
     for (let i = 2; i < lines.length; i++) {
-      if (isChatTimestampDivider(lines[i])) {
+      if (hasAlipayCardTimestamp(lines[i])) {
         dividerIndices.push(i);
       }
     }
     if (dividerIndices.length > 0) {
       const cardStarts = dividerIndices.map((idx) => {
+        // If timestamp line itself contains merchant prefix (e.g. "美团 昨天 20:31"), start on idx
+        const prefix = stripTrailingTimestamp(lines[idx]);
+        if (prefix && !isStatusBarOrNoise(prefix)) {
+          return idx;
+        }
         const prev = lines[idx - 1];
         if (prev && !isStatusBarOrNoise(prev)) {
           return idx - 1;
@@ -614,6 +640,11 @@ function splitFeedCards(lines: string[]): string[][] {
         return idx;
       });
       const chunks: string[][] = [];
+      // Keep head slice before first detected card in case Card 1's dim gray timestamp was missed by OCR
+      if (cardStarts[0] > 0) {
+        const headChunk = lines.slice(0, cardStarts[0]);
+        if (headChunk.length > 0) chunks.push(headChunk);
+      }
       for (let k = 0; k < cardStarts.length; k++) {
         const start = cardStarts[k];
         const end = k + 1 < cardStarts.length ? cardStarts[k + 1] : lines.length;

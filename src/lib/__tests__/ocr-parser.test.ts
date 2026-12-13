@@ -415,4 +415,54 @@ describe("Payment Screenshot OCR Parser", () => {
     expect(res2.accountHint).toBe("信用卡");
     expect(res2.categoryHint).toBe("购物");
   });
+
+  it("recovers first card in Alipay 支付消息 even when Card 1 timestamp is dropped or merged on one line", () => {
+    const droppedTimestampSample = `
+      12:24
+      服务消息
+      支付消息
+      12月统计支出
+      本月支出 ¥1267.03，较上月降低 >
+      1 大额消费 0 自动扣款 8 花呗付款 0 分期付款
+      美团
+      付款成功
+      ¥ 47.34
+      查看详情 >
+      付款方式 招商银行储蓄卡(6083)
+      淘宝闪购
+      昨天 12:48
+      付款成功
+      ¥ 25.90
+      查看详情 >
+      付款方式 招商银行储蓄卡(6083)
+    `;
+    const cards1 = parseAllPaymentOcrCards(droppedTimestampSample);
+    expect(cards1.length).toBe(2);
+    expect(cards1[0].amountYuan).toBe(47.34);
+    expect(cards1[0].merchant).toBe("美团");
+    expect(cards1[0].categoryHint).toBe("餐饮");
+    expect(cards1[0].accountHint).toBe("银行卡");
+    expect(cards1[1].amountYuan).toBe(25.9);
+
+    const mergedLineSample = `
+      12:24
+      服务消息
+      支付消息
+      美团 昨天 20:31 ..
+      付款成功
+      ¥ 47.34
+      付款方式 招商银行储蓄卡(6083)
+      淘宝闪购 昨天 12:48 ..
+      付款成功
+      ¥ 25.90
+      付款方式 招商银行储蓄卡(6083)
+    `;
+    const cards2 = parseAllPaymentOcrCards(mergedLineSample);
+    expect(cards2.length).toBe(2);
+    expect(cards2[0].amountYuan).toBe(47.34);
+    expect(cards2[0].merchant).toBe("美团");
+    expect(cards2[0].categoryHint).toBe("餐饮");
+    expect(cards2[1].amountYuan).toBe(25.9);
+    expect(cards2[1].merchant).toBe("淘宝闪购");
+  });
 });

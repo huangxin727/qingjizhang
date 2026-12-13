@@ -15,49 +15,64 @@ const CATEGORY_RULES: Array<{ category: string; keywords: string[] }> = [
   {
     category: "餐饮",
     keywords: [
-      "餐饮", "餐饮美食", "食品酒水", "饭店", "餐厅", "面馆", "小吃", "火锅", "烧烤", "食堂", "快餐", "美食", "聚餐", "晚餐", "午餐", "早餐",
-      "咖啡", "瑞幸", "星巴克", "库迪", "奶茶", "喜茶", "霸王茶姬", "蜜雪", "奈雪", "茶百道", "古茗",
-      "麦当劳", "肯德基", "汉堡", "必胜客", "外卖", "美团", "饿了么", "盒马", "叮咚", "全家", "罗森", "7-11", "便利店", "烘焙", "面包",
+      "餐饮", "餐饮美食", "食品酒水", "饭店", "餐厅", "面馆", "小吃", "火锅", "烧烤", "食堂", "快餐", "美食", "聚餐", "晚餐", "午餐", "早餐", "夜宵",
+      "咖啡", "瑞幸", "星巴克", "库迪", "Manner", "奶茶", "喜茶", "霸王茶姬", "蜜雪", "奈雪", "茶百道", "古茗", "茶颜悦色", "一点点", "沪上阿姨", "书亦", "益禾堂",
+      "麦当劳", "肯德基", "汉堡", "必胜客", "塔斯汀", "华莱士", "萨莉亚", "海底捞", "杨国福", "张亮", "麻辣烫", "米线", "粉面", "饺子", "包子", "烧腊", "煲仔", "甜品", "蛋糕", "饮品", "鲜奶", "酸奶", "水果", "百果园", "零食", "零食很忙", "好想来", "赵一鸣", "良品铺子", "绝味", "周黑鸭",
+      "外卖", "美团", "饿了么", "淘宝闪购", "大众点评", "盒马", "叮咚", "朴朴", "小象超市", "全家", "罗森", "7-11", "美宜佳", "便利店", "烘焙", "面包",
     ],
   },
   {
     category: "交通",
     keywords: [
-      "交通出行", "出行", "乘车码", "滴滴", "打车", "出租车", "网约车", "高德", "曹操出行", "T3出行",
-      "地铁", "公交", "通卡", "交通卡", "12306", "铁路", "火车", "航空", "机票",
-      "加油", "中石化", "中石油", "停车", "高速", "ETC", "充电", "单车", "哈啰", "青桔",
+      "交通出行", "出行", "乘车码", "滴滴", "打车", "出租车", "网约车", "顺风车", "高德", "曹操出行", "T3出行", "嘀嗒", "花小猪", "如祺", "享道",
+      "地铁", "公交", "通卡", "交通卡", "羊城通", "岭南通", "一卡通", "12306", "铁路", "火车", "高铁", "动车", "航空", "机票", "南航", "国航", "东航",
+      "加油", "中石化", "中石油", "停车", "泊车", "洗车", "高速", "ETC", "充电", "特来电", "星星充电", "单车", "哈啰", "青桔",
     ],
   },
   {
     category: "购物",
     keywords: [
-      "服饰装扮", "数码电器", "美容美发", "淘宝", "天猫", "京东", "拼多多", "唯品会", "得物", "小米", "华为", "Apple", "苹果",
-      "超市", "沃尔玛", "山姆", "永辉", "大润发", "屈臣氏", "名创优品", "无印良品", "优衣库", "迪卡侬", "百货", "商城", "服饰", "鞋",
+      "服饰装扮", "数码电器", "美容美发", "淘宝", "天猫", "京东", "拼多多", "唯品会", "得物", "抖音", "小红书", "闲鱼", "1688", "网易严选", "小米", "华为", "Apple", "苹果",
+      "超市", "沃尔玛", "山姆", "永辉", "大润发", "屈臣氏", "名创优品", "无印良品", "优衣库", "迪卡侬", "泡泡玛特", "丝芙兰", "百货", "商城", "服饰", "鞋",
     ],
   },
   {
     category: "日用",
-    keywords: ["日用百货", "生活日用", "日用", "家居家装", "母婴亲子", "宠物"],
+    keywords: [
+      "日用百货", "生活日用", "日用", "家居家装", "母婴亲子", "宠物",
+      "理发", "美发", "洗衣", "干洗", "快递", "顺丰", "菜鸟", "中通", "圆通", "申通", "韵达", "极兔", "丰巢", "打印", "复印",
+    ],
   },
   {
     category: "居住",
-    keywords: ["住房物业", "房租", "物业", "水费", "电费", "燃气", "供暖", "宽带", "话费", "充值缴费", "中国移动", "中国联通", "中国电信"],
+    keywords: [
+      "住房物业", "房租", "租房", "自如", "链家", "贝壳", "物业", "水费", "电费", "水电", "燃气", "天然气", "供暖", "宽带",
+      "话费", "流量", "充值缴费", "国家电网", "南方电网", "中国移动", "中国联通", "中国电信",
+    ],
   },
   {
     category: "医疗",
-    keywords: ["医疗健康", "医院", "药房", "药店", "诊所", "门诊", "口腔", "牙科", "体检", "医疗", "大药房"],
+    keywords: [
+      "医疗健康", "医院", "药房", "药店", "诊所", "门诊", "口腔", "牙科", "体检", "挂号", "医保", "医疗", "大药房",
+      "美团买药", "京东健康", "阿里健康", "老百姓大药房", "益丰", "大参林", "海王星辰", "一心堂",
+    ],
   },
   {
     category: "娱乐",
-    keywords: ["文体娱乐", "休闲玩乐", "运动户外", "电影", "影院", "影城", "KTV", "剧本杀", "门票", "景区", "酒店", "携程", "飞猪", "去哪儿", "Steam", "游戏", "会员", "腾讯视频", "爱奇艺", "哔哩哔哩", "网易云"],
+    keywords: [
+      "文体娱乐", "休闲玩乐", "运动户外", "电影", "影院", "影城", "猫眼", "淘票票", "KTV", "剧本杀", "密室", "台球", "网吧", "网咖",
+      "健身", "游泳", "羽毛球", "温泉", "按摩", "足浴", "SPA", "门票", "景区",
+      "酒店", "民宿", "华住", "全季", "亚朵", "如家", "汉庭", "携程", "飞猪", "去哪儿",
+      "Steam", "游戏", "会员", "腾讯视频", "爱奇艺", "优酷", "芒果TV", "哔哩哔哩", "网易云", "QQ音乐", "百度网盘", "iCloud",
+    ],
   },
   {
     category: "学习",
-    keywords: ["教育培训", "书店", "图书", "课程", "培训", "教育", "考试", "报名", "极客", "得到", "文具"],
+    keywords: ["教育培训", "书店", "图书", "微信读书", "樊登", "知乎", "课程", "培训", "教育", "考试", "报名", "学费", "驾校", "极客", "得到", "文具"],
   },
   {
     category: "人情",
-    keywords: ["人情往来", "亲友代付", "发红包", "礼金"],
+    keywords: ["人情往来", "亲友代付", "发红包", "礼金", "份子钱", "送礼", "花店", "鲜花"],
   },
 ];
 
@@ -66,12 +81,17 @@ const BOILERPLATE_LINES = new Set([
   "付款成功",
   "交易成功",
   "收款成功",
+  "转入成功",
+  "转出成功",
+  "还款成功",
+  "退款成功",
   "完成",
   "返回商家",
   "微信支付",
   "支付宝",
   "付款方式",
   "支付方式",
+  "扣款方式",
   "收款方",
   "当前状态",
   "支付时间",
@@ -90,6 +110,7 @@ const BOILERPLATE_LINES = new Set([
   "商户全称",
   "收单机构",
   "支付说明",
+  "转入说明",
   "扣费凭证",
   "微信支付凭证",
   "通过零钱扣款",
@@ -99,7 +120,14 @@ const BOILERPLATE_LINES = new Set([
   "支付服务",
   "管理扣费项目",
   "支付助手",
+  "支付消息",
+  "服务消息",
+  "大额消费",
+  "自动扣款",
+  "花呗付款",
+  "分期付款",
   "查看详情",
+  "查看详情 >",
   "账单分类",
   "商品说明",
   "创建时间",
@@ -139,7 +167,7 @@ function normalizeText(input: string): string {
 
 const AMOUNT_REGEX_YUAN = /[¥￥]\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
 const SKIP_AMOUNT_LINE_PATTERN =
-  /(优惠|立减|满减|折扣|原价|红包|抵扣|免减|商品总价|订单总额|总计|共\s*[¥￥]|均摊为|待付金额|待支付|支出\s*[¥￥]|收入\s*[¥￥]|总支出|总收入|最高立减|立享|返现|积分|能量|花呗分期|免息)/;
+  /(优惠|立减|满减|折扣|原价|红包|抵扣|免减|商品总价|订单总额|总计|共\s*[¥￥]|均摊为|待付金额|待支付|支出\s*[¥￥]|收入\s*[¥￥]|本月支出|统计支出|总支出|总收入|最高立减|立享|返现|积分|能量|花呗分期|免息)/;
 const ACTUAL_PAID_PATTERN =
   /(?:已支付|实付款|实付金额|实际支付|实付)\s*[:：]?\s*[¥￥]?\s*[-+]?\s*([0-9]{1,7}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)/;
 const PER_SHARE_PATTERN =
@@ -230,27 +258,80 @@ function extractAmountYuan(lines: string[], hasPaymentCtx?: boolean): number | n
   return null;
 }
 
-function detectAccountHint(fullText: string): string {
-  if (/信用卡/.test(fullText)) return "信用卡";
-  if (/支付宝|花呗|余额宝|账户余额|蚂蚁|芝麻|亲情卡|小荷包|支付助手|账单分类|商品说明|对方账户/.test(fullText)) {
+function classifyAccountText(text: string): string {
+  if (/信用卡|贷记卡|白条/.test(text)) return "信用卡";
+  if (
+    /储蓄卡|借记卡|银行|招商|工商|建设|农业|中国银行|交通银行|邮储|中信|浦发|民生|兴业|平安|光大|广发|华夏/.test(
+      text
+    )
+  ) {
+    return "银行卡";
+  }
+  if (/零钱通|零钱|微信/.test(text)) return "微信";
+  if (/余额宝|账户余额|花呗|支付宝|小荷包|亲情卡|蚂蚁/.test(text)) return "支付宝";
+  return "";
+}
+
+function detectAccountHint(lines: string[]): string {
+  // Phase 1: Explicit payment-method line has highest priority
+  // e.g. "付款方式 招商银行储蓄卡(6083)", "支付方式 零钱通", "通过零钱扣款", "使用零钱支付"
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const inlineMethod = line.match(
+      /^(?:付款方式|支付方式|扣款方式|交易方式|支付渠道)[:：\s]+(.+)$/
+    );
+    if (inlineMethod && inlineMethod[1]) {
+      const hit = classifyAccountText(inlineMethod[1]);
+      if (hit) return hit;
+    }
+    if (/^(?:付款方式|支付方式|扣款方式|交易方式|支付渠道)$/.test(line) && lines[i + 1]) {
+      const hit = classifyAccountText(lines[i + 1]);
+      if (hit) return hit;
+    }
+    const viaMatch = line.match(/(?:使用|通过)\s*(.+?)\s*(?:支付|扣款|付款)/);
+    if (viaMatch && viaMatch[1]) {
+      const hit = classifyAccountText(viaMatch[1]);
+      if (hit) return hit;
+    }
+  }
+
+  // Phase 2: Card-level fallback when no explicit payment-method line is present
+  const fullText = lines.join("\n");
+  if (/信用卡|贷记卡/.test(fullText)) return "信用卡";
+  if (
+    /储蓄卡|借记卡|招商银行|工商银行|建设银行|农业银行|中国银行|交通银行|邮储银行|中信银行|浦发银行|民生银行|兴业银行|平安银行|光大银行|广发银行/.test(
+      fullText
+    )
+  ) {
+    return "银行卡";
+  }
+  if (/支付宝|花呗|余额宝|账户余额|蚂蚁|芝麻|亲情卡|小荷包|支付助手|支付消息|账单分类|商品说明|对方账户/.test(fullText)) {
     return "支付宝";
   }
   if (/微信支付|零钱通|零钱|财付通|群收款/.test(fullText)) return "微信";
   if (/支付成功[\s\S]*完成/.test(fullText)) return "微信";
-  if (/银行|储蓄卡|借记卡|招商|工商|建设|农业|中国银行|交通银行/.test(fullText)) return "银行卡";
+  if (/银行/.test(fullText)) return "银行卡";
+  return "";
+}
+
+function detectGlobalAppAccountHint(fullText: string): string {
+  if (/支付宝|支付助手|支付消息|蚂蚁|账单分类/.test(fullText)) return "支付宝";
+  if (/微信支付|服务通知|财付通|我的账单[\s\S]*支付服务/.test(fullText)) return "微信";
   return "";
 }
 
 function isStatusBarOrNoise(line: string): boolean {
   if (line.length < 2 || line.length > 36) return true;
   if (BOILERPLATE_LINES.has(line)) return true;
+  if (isChatTimestampDivider(line)) return true;
   if (/^[¥￥\-+]?\s*[0-9.,]+(?:\s*元)?$/.test(line)) return true;
   if (/^\d{1,2}:\d{2}/.test(line)) return true;
   if (/^\d{4}[-/年]\d{1,2}/.test(line)) return true;
+  if (/^\d+月统计支出/.test(line)) return true;
   // iOS status bar noise: "!! 5GA 66", "5G 80%", "LTE", "Wi-Fi", etc.
   if (/(?:5GA|5G|4G|3G|LTE|Wi-?Fi)/i.test(line)) return true;
   if (/^[!！:：·•.|/\\\s\dA-Za-z%]+$/.test(line) && !/[A-Za-z]{4,}/.test(line)) return true;
-  if (/^(已优惠|立减|支付方式|付款方式|使用|本服务由|对订单|在此商户|发起群|申请电子)/i.test(line)) return true;
+  if (/^(已优惠|立减|支付方式|付款方式|扣款方式|转入说明|查看详情|使用|通过|本服务由|对订单|在此商户|发起群|申请电子|本月支出)/i.test(line)) return true;
   if (/微信支付|支付宝|银行卡|储蓄卡|信用卡|零钱/.test(line)) return true;
   return false;
 }
@@ -292,7 +373,7 @@ function extractMerchant(lines: string[]): string {
   // Pass 2: Line immediately above the detected amount (WeChat / Alipay standard layout)
   const amountIdx = findAmountLineIndex(lines);
   if (amountIdx > 0) {
-    for (let j = amountIdx - 1; j >= Math.max(0, amountIdx - 2); j--) {
+    for (let j = amountIdx - 1; j >= Math.max(0, amountIdx - 3); j--) {
       if (!isStatusBarOrNoise(lines[j])) {
         return lines[j].slice(0, 40);
       }
@@ -309,19 +390,90 @@ function extractMerchant(lines: string[]): string {
   return "";
 }
 
-function inferCategory(fullText: string, type: "expense" | "income"): string {
-  if (type === "income") {
-    if (/工资|薪资|发薪/.test(fullText)) return "工资";
-    if (/退款|退回|报销/.test(fullText)) return "退款/报销";
-    return "其他收入";
-  }
-  const lower = fullText.toLowerCase();
+function matchExpenseCategory(text: string): string | null {
+  const lower = text.toLowerCase();
   for (const rule of CATEGORY_RULES) {
     if (rule.keywords.some((kw) => lower.includes(kw.toLowerCase()))) {
       return rule.category;
     }
   }
+  return null;
+}
+
+function inferCategory(lines: string[], merchant: string, type: "expense" | "income"): string {
+  const fullText = lines.join("\n");
+  if (type === "income") {
+    if (/工资|薪资|发薪/.test(fullText)) return "工资";
+    if (/奖金|年终奖|分红/.test(fullText)) return "奖金";
+    if (/退款|退回|报销/.test(fullText)) return "退款/报销";
+    if (/理财|收益|利息|余额宝收益/.test(fullText)) return "理财";
+    return "其他收入";
+  }
+
+  // Priority 1: Explicit "账单分类" label on Alipay/WeChat bill detail pages
+  for (let i = 0; i < lines.length; i++) {
+    const inline = lines[i].match(/^账单分类[:：\s]+(.+)$/);
+    if (inline && inline[1]) {
+      const hit = matchExpenseCategory(inline[1]);
+      if (hit) return hit;
+    }
+    if (lines[i] === "账单分类" && lines[i + 1]) {
+      const hit = matchExpenseCategory(lines[i + 1]);
+      if (hit) return hit;
+    }
+  }
+
+  // Priority 2: Extracted merchant name (avoids pollution from payment method like 交通银行 or page chrome)
+  if (merchant) {
+    const merchantHit = matchExpenseCategory(merchant);
+    if (merchantHit) return merchantHit;
+  }
+
+  // Priority 3: Remaining card lines excluding payment-method / bank-card lines
+  const filteredLines = lines.filter(
+    (l) =>
+      !/^(?:付款方式|支付方式|扣款方式|交易方式|支付渠道|使用|通过)/.test(l) &&
+      !/(?:储蓄卡|借记卡|信用卡|银行)/.test(l)
+  );
+  const bodyHit = matchExpenseCategory(filteredLines.join("\n"));
+  if (bodyHit) return bodyHit;
+
   return "其他支出";
+}
+
+function detectTransactionType(lines: string[]): "expense" | "income" {
+  const fullText = lines.join("\n");
+
+  // Explicit refund is always income
+  if (/退款成功|已退款|退款到账/.test(fullText)) {
+    return "income";
+  }
+
+  const hasNegativeSigned = lines.some(
+    (l) => !SKIP_AMOUNT_LINE_PATTERN.test(l) && /^-\s*[0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{2}$/.test(l)
+  );
+  const hasPositiveSigned = lines.some(
+    (l) => !SKIP_AMOUNT_LINE_PATTERN.test(l) && /^\+\s*[0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{2}$/.test(l)
+  );
+
+  if (hasNegativeSigned && !hasPositiveSigned) return "expense";
+  if (hasPositiveSigned && !hasNegativeSigned) return "income";
+
+  // Explicit outgoing payment / transfer-out signals override any ambiguous phrases like "对方已收款"
+  if (
+    /付款成功|支付成功|扣费凭证|扣款成功|扣款凭证|对方已收款|已付款|转出成功|转入成功|付款方式|使用.+支付|通过.+扣款/.test(
+      fullText
+    )
+  ) {
+    return "expense";
+  }
+
+  // Genuine incoming money signals (never matching "对方已收款")
+  if (/收款成功|收款到账|已存入零钱|收到转账|向你转账|入账成功|已收钱|收钱码收款|二维码收款/.test(fullText)) {
+    return "income";
+  }
+
+  return "expense";
 }
 
 function isChatTimestampDivider(line: string): boolean {
@@ -390,17 +542,11 @@ function narrowToLatestNotificationCard(lines: string[]): string[] {
 }
 
 function parseSingleCardLines(lines: string[], inheritedPaymentCtx?: boolean): ParsedPaymentOcr {
-  const fullText = lines.join("\n");
-  const type: "expense" | "income" =
-    /收款成功|已收款|已存入零钱|退款成功|收款到账/.test(fullText) ||
-    lines.some((l) => /^\+\s*[0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{2}$/.test(l))
-      ? "income"
-      : "expense";
-
+  const type = detectTransactionType(lines);
   const amountYuan = extractAmountYuan(lines, inheritedPaymentCtx);
-  const accountHint = detectAccountHint(fullText);
+  const accountHint = detectAccountHint(lines);
   const merchant = extractMerchant(lines);
-  const categoryHint = inferCategory(`${merchant}\n${fullText}`, type);
+  const categoryHint = inferCategory(lines, merchant, type);
 
   return {
     amountYuan,
@@ -449,7 +595,36 @@ function splitFeedCards(lines: string[]): string[][] {
     }
   }
 
-  // 2) Chat-style message feed (微信 服务通知 / 微信支付 / 支付宝 支付助手) — bottom is newest
+  // 2) Alipay「支付消息」feed (newest at TOP; merchant title sits 1 line ABOVE each timestamp)
+  const isAlipayPayMessages =
+    /支付消息/.test(full) || /\d+月统计支出/.test(full);
+  if (isAlipayPayMessages) {
+    const dividerIndices: number[] = [];
+    for (let i = 2; i < lines.length; i++) {
+      if (isChatTimestampDivider(lines[i])) {
+        dividerIndices.push(i);
+      }
+    }
+    if (dividerIndices.length > 0) {
+      const cardStarts = dividerIndices.map((idx) => {
+        const prev = lines[idx - 1];
+        if (prev && !isStatusBarOrNoise(prev)) {
+          return idx - 1;
+        }
+        return idx;
+      });
+      const chunks: string[][] = [];
+      for (let k = 0; k < cardStarts.length; k++) {
+        const start = cardStarts[k];
+        const end = k + 1 < cardStarts.length ? cardStarts[k + 1] : lines.length;
+        const chunk = lines.slice(start, end);
+        if (chunk.length > 0) chunks.push(chunk);
+      }
+      return chunks; // top is already newest
+    }
+  }
+
+  // 3) Chat-style message feed (微信 服务通知 / 微信支付 / 支付宝 支付助手) — bottom is newest
   const midPageDividers = lines.filter((l, idx) => idx >= 2 && isChatTimestampDivider(l)).length;
   const isFeedScreen =
     /服务通知/.test(full) ||
@@ -519,7 +694,7 @@ export function parseAllPaymentOcrCards(ocrText: string): ParsedPaymentCard[] {
 
   const chunks = splitFeedCards(rawLines);
   const fullRaw = rawLines.join("\n");
-  const globalAccountHint = detectAccountHint(fullRaw);
+  const globalAccountHint = detectGlobalAppAccountHint(fullRaw);
   const globalPaymentCtx = PAYMENT_CONTEXT_PATTERN.test(fullRaw);
   const results: ParsedPaymentCard[] = [];
   const usedLabels = new Set<string>();
@@ -555,6 +730,17 @@ export function parseAllPaymentOcrCards(ocrText: string): ParsedPaymentCard[] {
 }
 
 export function parsePaymentOcrText(ocrText: string): ParsedPaymentOcr {
+  const cards = parseAllPaymentOcrCards(ocrText);
+  if (cards.length > 0) {
+    const first = cards[0];
+    return {
+      amountYuan: first.amountYuan,
+      type: first.type,
+      accountHint: first.accountHint,
+      categoryHint: first.categoryHint,
+      merchant: first.merchant,
+    };
+  }
   const normalized = normalizeText(ocrText);
   const rawLines = normalized
     .split(/\r?\n/)

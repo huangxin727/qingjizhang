@@ -318,4 +318,101 @@ describe("Payment Screenshot OCR Parser", () => {
     expect(cards[1].amountYuan).toBe(4);
     expect(cards[1].categoryHint).toBe("交通");
   });
+
+  it("parses Alipay 支付消息 feed with newest-at-top, bank card payment method, and skips monthly summary", () => {
+    const sample = `
+      12:24
+      服务消息
+      支付消息
+      12月统计支出
+      本月支出 ¥1267.03，较上月降低 >
+      1
+      大额消费
+      0
+      自动扣款
+      8
+      花呗付款
+      0
+      分期付款
+      美团
+      昨天 20:31
+      付款成功
+      ¥ 47.34
+      查看详情 >
+      付款方式 招商银行储蓄卡(6083)
+      淘宝闪购
+      昨天 12:48
+      付款成功
+      ¥ 25.90
+      查看详情 >
+      付款方式 招商银行储蓄卡(6083)
+      余额宝
+      星期四 12:49
+      转入成功
+      ¥ 2898.16
+      查看详情 >
+      付款方式 招商银行储蓄卡(6083)
+      转入说明 余额宝-单次转入
+      花呗
+      星期四 09:50
+      付款成功
+      ¥ 1004.92
+      查看详情 >
+    `;
+    const cards = parseAllPaymentOcrCards(sample);
+    expect(cards.length).toBe(4);
+
+    // Top card (newest): 美团 ¥47.34 via 招商银行储蓄卡 -> 银行卡 / 餐饮 / 支出
+    expect(cards[0].type).toBe("expense");
+    expect(cards[0].amountYuan).toBe(47.34);
+    expect(cards[0].merchant).toBe("美团");
+    expect(cards[0].categoryHint).toBe("餐饮");
+    expect(cards[0].accountHint).toBe("银行卡");
+
+    // Second card: 淘宝闪购 ¥25.90 via 招商银行储蓄卡 -> 银行卡 / 餐饮 / 支出
+    expect(cards[1].type).toBe("expense");
+    expect(cards[1].amountYuan).toBe(25.9);
+    expect(cards[1].merchant).toBe("淘宝闪购");
+    expect(cards[1].categoryHint).toBe("餐饮");
+    expect(cards[1].accountHint).toBe("银行卡");
+
+    // Third card: 余额宝 转入成功 ¥2898.16 -> 支出 (not income!) / 银行卡
+    expect(cards[2].type).toBe("expense");
+    expect(cards[2].amountYuan).toBe(2898.16);
+    expect(cards[2].accountHint).toBe("银行卡");
+
+    // Fourth card: 花呗 ¥1004.92 -> 支出 / 支付宝
+    expect(cards[3].type).toBe("expense");
+    expect(cards[3].amountYuan).toBe(1004.92);
+    expect(cards[3].accountHint).toBe("支付宝");
+  });
+
+  it("never misclassifies WeChat 对方已收款 as income and respects explicit bank/credit payment methods", () => {
+    const wechatTransferOut = `
+      15:20
+      微信支付
+      支付成功，对方已收款
+      收款方 瑞幸咖啡
+      ¥ 18.00
+      付款方式 交通银行储蓄卡(8821)
+      查看账单详情
+    `;
+    const res1 = parsePaymentOcrText(wechatTransferOut);
+    expect(res1.type).toBe("expense");
+    expect(res1.amountYuan).toBe(18);
+    expect(res1.accountHint).toBe("银行卡");
+    expect(res1.categoryHint).toBe("餐饮");
+
+    const creditCardPay = `
+      付款成功
+      收款方 华润万家超市
+      ¥ 65.80
+      付款方式 招商银行信用卡(1234)
+      支付宝
+    `;
+    const res2 = parsePaymentOcrText(creditCardPay);
+    expect(res2.type).toBe("expense");
+    expect(res2.accountHint).toBe("信用卡");
+    expect(res2.categoryHint).toBe("购物");
+  });
 });

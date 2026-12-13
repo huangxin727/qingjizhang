@@ -465,4 +465,72 @@ describe("Payment Screenshot OCR Parser", () => {
     expect(cards2[1].amountYuan).toBe(25.9);
     expect(cards2[1].merchant).toBe("淘宝闪购");
   });
+
+  it("produces identical results across iOS Vision OCR jitter variations of the same screenshot", () => {
+    const v1Clean = `
+      12:24
+      服务消息
+      支付消息
+      12月统计支出
+      本月支出 ¥1267.03，较上月降低 >
+      1
+      大额消费
+      美团
+      昨天 20:31
+      付款成功
+      ¥ 47.34
+      查看详情 >
+      付款方式 招商银行储蓄卡(6083)
+      淘宝闪购
+      昨天 12:48
+      付款成功
+      ¥ 25.90
+      查看详情 >
+      付款方式 招商银行储蓄卡(6083)
+    `;
+
+    // All timestamps dropped + payment method split onto 2 lines
+    const v2NoTimestampsSplitMethod = `
+      12:25
+      服务消息
+      支付消息
+      12月统计支出
+      本月支出 ¥1267.03，较上月降低 >
+      美团
+      付款成功
+      ¥ 47.34
+      查看详情 >
+      付款方式
+      招商银行储蓄卡(6083)
+      淘宝闪购
+      付款成功
+      ¥ 25.90
+      查看详情 >
+      付款方式
+      招商银行储蓄卡(6083)
+    `;
+
+    // Timestamps merged with merchant names & stray dots
+    const v3MergedTimestamps = `
+      12:25
+      服务消息
+      支付消息
+      美团 昨天 20:31 ..
+      付款成功
+      ¥47.34
+      付款方式 招商银行储蓄卡(6083)
+      淘宝闪购 昨天 12:48 ...
+      付款成功
+      ¥25.90
+      付款方式 招商银行储蓄卡(6083)
+    `;
+
+    const r1 = parseAllPaymentOcrCards(v1Clean);
+    const r2 = parseAllPaymentOcrCards(v2NoTimestampsSplitMethod);
+    const r3 = parseAllPaymentOcrCards(v3MergedTimestamps);
+
+    expect(r1).toEqual(r2);
+    expect(r1).toEqual(r3);
+    expect(r1[0].label).toContain("银行卡");
+  });
 });

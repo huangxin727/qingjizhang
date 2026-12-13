@@ -498,15 +498,6 @@ function stripTrailingTimestamp(line: string): string {
     .trim();
 }
 
-function hasAlipayCardTimestamp(line: string): boolean {
-  if (line.length > 28) return false;
-  if (/^(?:支付时间|付款时间|创建时间|交易时间|乘车时间|用车时间)/.test(line)) return false;
-  return (
-    isChatTimestampDivider(line) ||
-    /(?:昨天|今天|前天|星期[一二三四五六日天]|周[一二三四五六日天])\s*\d{1,2}[:：]\d{2}/.test(line)
-  );
-}
-
 function isFeedCardBoundary(line: string): boolean {
   // Even in dark mode when dim gray timestamps aren't OCR'd, these mark card boundaries in 服务通知 / 微信支付 / 支付宝支付助手
   return (
@@ -616,35 +607,47 @@ function splitFeedCards(lines: string[]): string[][] {
     }
   }
 
-  // 2) Alipay「支付消息」feed (newest at TOP; merchant title sits 1 line ABOVE or on same line as timestamp)
+const ALIPAY_CARD_STATUS_PATTERN =
+  /^(?:付款成功|支付成功|转入成功|转出成功|还款成功|退款成功|收款成功|交易成功)$/;
+
+  function isPrevCardFooterOrHeaderLine(line: string): boolean {
+    return (
+      /^(?:付款方式|支付方式|扣款方式|转入说明|查看详情|交易详情|大额消费|自动扣款|花呗付款|分期付款|服务消息|支付消息|\d+月统计支出|本月支出)/.test(
+        line
+      ) ||
+      /(?:储蓄卡|借记卡|信用卡|银行|零钱|余额宝-)/.test(line) ||
+      /^[¥￥]/.test(line) ||
+      /^\d+$/.test(line)
+    );
+  }
+
+  // 2) Alipay「支付消息」feed (newest at TOP)
+  // Anchor on high-contrast status lines (付款成功 / 转入成功 / ...) instead of tiny gray timestamps
+  // so Vision OCR jitter on dim timestamps never merges or drops cards across runs.
   const isAlipayPayMessages =
     /支付消息/.test(full) || /\d+月统计支出/.test(full);
   if (isAlipayPayMessages) {
-    const dividerIndices: number[] = [];
-    for (let i = 2; i < lines.length; i++) {
-      if (hasAlipayCardTimestamp(lines[i])) {
-        dividerIndices.push(i);
+    const statusIndices: number[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (ALIPAY_CARD_STATUS_PATTERN.test(lines[i])) {
+        statusIndices.push(i);
       }
     }
-    if (dividerIndices.length > 0) {
-      const cardStarts = dividerIndices.map((idx) => {
-        // If timestamp line itself contains merchant prefix (e.g. "美团 昨天 20:31"), start on idx
-        const prefix = stripTrailingTimestamp(lines[idx]);
-        if (prefix && !isStatusBarOrNoise(prefix)) {
-          return idx;
+    if (statusIndices.length > 0) {
+      const cardStarts: number[] = [];
+      for (let k = 0; k < statusIndices.length; k++) {
+        const sIdx = statusIndices[k];
+        const minBound = k > 0 ? statusIndices[k - 1] + 1 : 0;
+        let start = sIdx;
+        // Walk up to 3 lines above status to capture [Merchant] and [Optional timestamp],
+        // stopping immediately at previous card's footer or top summary header.
+        for (let j = sIdx - 1; j >= Math.max(minBound, sIdx - 3); j--) {
+          if (isPrevCardFooterOrHeaderLine(lines[j])) break;
+          start = j;
         }
-        const prev = lines[idx - 1];
-        if (prev && !isStatusBarOrNoise(prev)) {
-          return idx - 1;
-        }
-        return idx;
-      });
-      const chunks: string[][] = [];
-      // Keep head slice before first detected card in case Card 1's dim gray timestamp was missed by OCR
-      if (cardStarts[0] > 0) {
-        const headChunk = lines.slice(0, cardStarts[0]);
-        if (headChunk.length > 0) chunks.push(headChunk);
+        cardStarts.push(start);
       }
+      const chunks: string[][] = [];
       for (let k = 0; k < cardStarts.length; k++) {
         const start = cardStarts[k];
         const end = k + 1 < cardStarts.length ? cardStarts[k + 1] : lines.length;
@@ -737,9 +740,10 @@ export function parseAllPaymentOcrCards(ocrText: string): ParsedPaymentCard[] {
     const accountHint = parsed.accountHint || globalAccountHint;
     const typeLabel = parsed.type === "income" ? "收入" : "支出";
     const desc = parsed.merchant || parsed.categoryHint;
+    const accSuffix = accountHint ? `（${accountHint}）` : "";
     let label = `${typeLabel} ¥${parsed.amountYuan.toFixed(2)} · ${parsed.categoryHint}${
       desc && desc !== parsed.categoryHint ? ` · ${desc}` : ""
-    }`;
+    }${accSuffix}`;
 
     // Guarantee unique label if two cards have identical amount & description
     if (usedLabels.has(label)) {

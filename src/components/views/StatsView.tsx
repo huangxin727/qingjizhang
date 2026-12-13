@@ -19,6 +19,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useApp } from "@/components/AppShell";
 import { IconBadge } from "@/components/IconBadge";
 import { fetchWithCache, getCached } from "@/lib/client-cache";
+import { useHorizontalSwipe } from "@/lib/use-horizontal-swipe";
 import {
   formatDateGroup,
   formatMoney,
@@ -429,8 +430,29 @@ export default function StatsPage() {
   const positiveAssetSlices = (stats?.assetBreakdown ?? []).filter((a) => a.balance > 0);
   const liabilitySlices = stats?.liabilityBreakdown ?? [];
 
+  const REPORT_TABS: ReportTab[] = ["overview", "category", "account"];
+  const swipeHandlers = useHorizontalSwipe({
+    disabled: catBudgetModal,
+    onSwipeLeft: () => {
+      setReportTab((cur) => {
+        const idx = REPORT_TABS.indexOf(cur);
+        return idx < REPORT_TABS.length - 1 ? REPORT_TABS[idx + 1] : cur;
+      });
+    },
+    onSwipeRight: () => {
+      setReportTab((cur) => {
+        const idx = REPORT_TABS.indexOf(cur);
+        return idx > 0 ? REPORT_TABS[idx - 1] : cur;
+      });
+    },
+  });
+
   return (
-    <div className="min-h-full bg-paper pt-safe px-4 pb-10 space-y-5">
+    <div
+      className="min-h-full bg-paper pt-safe px-4 pb-10 space-y-5"
+      onTouchStart={swipeHandlers.onTouchStart}
+      onTouchEnd={swipeHandlers.onTouchEnd}
+    >
       {/* Header */}
       <header className="flex items-center justify-between pt-4">
         <h1 className="text-xl font-semibold text-ink tracking-tight">收支报表</h1>

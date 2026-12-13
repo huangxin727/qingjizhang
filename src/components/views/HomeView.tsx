@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Search, X, Plus, Trash2, RefreshCw } from "l
 import { useApp } from "@/components/AppShell";
 import { IconBadge } from "@/components/IconBadge";
 import { fetchWithCache, getCached, setCached } from "@/lib/client-cache";
+import { useHorizontalSwipe } from "@/lib/use-horizontal-swipe";
 import {
   formatDateGroup,
   formatMoney,
@@ -372,8 +373,31 @@ export default function HomeView() {
       ? "bg-amber-600"
       : "bg-cobalt";
 
+  const FILTER_TABS = ["all", "expense", "income", "transfer"] as const;
+  const swipeHandlers = useHorizontalSwipe({
+    disabled: budgetModalOpen,
+    onSwipeLeft: () => {
+      setConfirmDeleteId(null);
+      setFilterType((cur) => {
+        const idx = FILTER_TABS.indexOf(cur as (typeof FILTER_TABS)[number]);
+        return idx >= 0 && idx < FILTER_TABS.length - 1 ? FILTER_TABS[idx + 1] : cur;
+      });
+    },
+    onSwipeRight: () => {
+      setConfirmDeleteId(null);
+      setFilterType((cur) => {
+        const idx = FILTER_TABS.indexOf(cur as (typeof FILTER_TABS)[number]);
+        return idx > 0 ? FILTER_TABS[idx - 1] : cur;
+      });
+    },
+  });
+
   return (
-    <div className="min-h-full bg-paper">
+    <div
+      className="min-h-full bg-paper"
+      onTouchStart={swipeHandlers.onTouchStart}
+      onTouchEnd={swipeHandlers.onTouchEnd}
+    >
       {/* Minimal Top App Bar (solid opaque surface to avoid iOS Dynamic Island backdrop-blur artifacts) */}
       <header className="sticky top-0 z-30 bg-paper pt-safe px-4">
         <div className="flex items-center justify-between h-12">
@@ -436,7 +460,10 @@ export default function HomeView() {
       <div className="px-4 pb-6">
         {/* Ledger Switcher Strip (shown when user has multiple ledgers or is in a shared ledger) */}
         {(ledgers.length > 1 || activeLedger?.isShared) && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 pb-2">
+          <div
+            data-no-swipe="true"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 pb-2"
+          >
             {ledgers.map((l) => {
               const isCurrent = l.id === activeLedger?.id;
               return (

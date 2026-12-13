@@ -31,9 +31,11 @@ import {
   formatDateGroup,
   formatMoney,
   formatTimeShort,
+  getCurrentDay,
   getCurrentMonth,
   getCycleKeyForDate,
   getCycleRange,
+  getDayRange,
 } from "@/lib/format";
 
 const SWISS_CHART_PALETTE = [
@@ -254,7 +256,7 @@ interface LiabilitySlice {
 }
 
 interface StatsResponse {
-  period: "month" | "year";
+  period: "day" | "month" | "year";
   value: string;
   dailyBudgetCategoryIds?: string[] | null;
   summary: {
@@ -327,6 +329,12 @@ interface CategoryItem {
   color: string;
 }
 
+function shiftDay(dayStr: string, delta: number): string {
+  const [y, m, d] = dayStr.split("-").map(Number);
+  const dt = new Date(y, m - 1, d + delta);
+  return getCurrentDay(dt);
+}
+
 function shiftMonth(monthStr: string, delta: number): string {
   const [y, m] = monthStr.split("-").map(Number);
   const d = new Date(y, m - 1 + delta, 1);
@@ -336,7 +344,8 @@ function shiftMonth(monthStr: string, delta: number): string {
 export default function StatsPage() {
   const { billingCycleStartDay, refreshVersion, showToast, triggerRefresh } = useApp();
   const [reportTab, setReportTab] = useState<ReportTab>("overview");
-  const [period, setPeriod] = useState<"month" | "year">("month");
+  const [period, setPeriod] = useState<"day" | "month" | "year">("month");
+  const [dayValue, setDayValue] = useState(() => getCurrentDay(new Date()));
   const [monthValue, setMonthValue] = useState(() =>
     getCycleKeyForDate(new Date(), billingCycleStartDay)
   );
@@ -375,7 +384,8 @@ export default function StatsPage() {
   const [draftDailyCats, setDraftDailyCats] = useState<string[] | null>(null);
   const [savingDailyScope, setSavingDailyScope] = useState(false);
 
-  const activeValue = period === "month" ? monthValue : yearValue;
+  const activeValue =
+    period === "day" ? dayValue : period === "month" ? monthValue : yearValue;
 
   const loadData = useCallback(async () => {
     const statsUrl = `/api/stats?period=${period}&value=${activeValue}&type=expense&startDay=${billingCycleStartDay}`;
@@ -410,7 +420,9 @@ export default function StatsPage() {
 
   const handleShift = (delta: number) => {
     setExpandedCatId(null);
-    if (period === "month") {
+    if (period === "day") {
+      setDayValue((d) => shiftDay(d, delta));
+    } else if (period === "month") {
       setMonthValue((m) => shiftMonth(m, delta));
     } else {
       setYearValue((y) => String(Number(y) + delta));
@@ -435,7 +447,9 @@ export default function StatsPage() {
   };
 
   const cycleLabel =
-    period === "month"
+    period === "day"
+      ? getDayRange(dayValue).label
+      : period === "month"
       ? getCycleRange(monthValue, billingCycleStartDay).label
       : `${yearValue}年`;
 
@@ -535,7 +549,7 @@ export default function StatsPage() {
       <header className="flex items-center justify-between pt-4">
         <h1 className="text-xl font-semibold text-ink tracking-tight">收支报表</h1>
         <div className="flex bg-stone-panel p-0.5 rounded-md">
-          {(["month", "year"] as const).map((p) => (
+          {(["day", "month", "year"] as const).map((p) => (
             <button
               key={p}
               type="button"
@@ -543,13 +557,13 @@ export default function StatsPage() {
                 setPeriod(p);
                 setExpandedCatId(null);
               }}
-              className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
+              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${
                 period === p
                   ? "bg-paper text-ink border border-hairline"
                   : "text-ink-muted border border-transparent"
               }`}
             >
-              {p === "month" ? "按月" : "按年"}
+              {p === "day" ? "按日" : p === "month" ? "按月" : "按年"}
             </button>
           ))}
         </div>
@@ -595,7 +609,8 @@ export default function StatsPage() {
         <button
           type="button"
           onClick={() => {
-            if (period === "month") setMonthValue(currentCycleKey);
+            if (period === "day") setDayValue(getCurrentDay(new Date()));
+            else if (period === "month") setMonthValue(currentCycleKey);
             else setYearValue(String(new Date().getFullYear()));
           }}
           className="text-sm font-semibold text-ink tabular-nums px-2 py-0.5 rounded active:bg-stone-deep"
@@ -621,7 +636,7 @@ export default function StatsPage() {
             <div>
               <div className="flex items-baseline justify-between mb-1">
                 <p className="text-xs font-medium text-ink-muted">
-                  {period === "month" ? "本周期结余" : "本年结余"}
+                  {period === "day" ? "当日结余" : period === "month" ? "本周期结余" : "本年结余"}
                 </p>
                 <span className="text-[11px] text-ink-subtle tabular-nums">
                   共 {stats?.summary.txCount ?? 0} 笔记录
@@ -643,8 +658,14 @@ export default function StatsPage() {
                   ¥{formatMoney(stats?.summary.totalExpense ?? 0)}
                 </p>
                 <p className="text-[11px] text-ink-subtle mt-0.5 tabular-nums">
-                  日均 ¥{formatMoney(stats?.summary.dailyAverageExpense ?? 0)} ·{" "}
-                  {stats?.summary.expenseCount ?? 0} 笔
+                  {period === "day" ? (
+                    <>{stats?.summary.expenseCount ?? 0} 笔支出</>
+                  ) : (
+                    <>
+                      日均 ¥{formatMoney(stats?.summary.dailyAverageExpense ?? 0)} ·{" "}
+                      {stats?.summary.expenseCount ?? 0} 笔
+                    </>
+                  )}
                 </p>
               </div>
               <div className="pl-4 border-l border-hairline">
@@ -696,8 +717,17 @@ export default function StatsPage() {
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-ink-muted">日常预算支出</p>
                 <p className="text-[11px] text-ink-subtle mt-0.5 tabular-nums truncate">
-                  {dailyScopeDesc} · 日均 ¥{formatMoney(stats?.summary.dailyAverageDailyExpense ?? 0)} ·{" "}
-                  {stats?.summary.dailyExpenseCount ?? 0} 笔
+                  {period === "day" ? (
+                    <>
+                      {dailyScopeDesc} · {stats?.summary.dailyExpenseCount ?? 0} 笔
+                    </>
+                  ) : (
+                    <>
+                      {dailyScopeDesc} · 日均 ¥
+                      {formatMoney(stats?.summary.dailyAverageDailyExpense ?? 0)} ·{" "}
+                      {stats?.summary.dailyExpenseCount ?? 0} 笔
+                    </>
+                  )}
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
@@ -713,14 +743,18 @@ export default function StatsPage() {
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-ink">
-                {period === "month"
+                {period === "day"
+                  ? trendMetric === "daily"
+                    ? "分时日常预算趋势"
+                    : "分时支出趋势"
+                  : period === "month"
                   ? trendMetric === "daily"
                     ? "每日日常预算趋势"
                     : "每日支出趋势"
                   : "月度收支趋势"}
               </h2>
               <div className="flex items-center gap-2 text-[11px] text-ink-subtle">
-                {period === "month" && (
+                {period !== "year" && (
                   <div className="flex bg-stone-panel p-0.5 rounded-md">
                     {(["expense", "daily"] as const).map((m) => (
                       <button
@@ -753,7 +787,7 @@ export default function StatsPage() {
             </div>
             <div className="h-44 w-full bg-stone-panel/60 rounded-lg p-2.5 border border-hairline">
               <ResponsiveContainer width="100%" height="100%">
-                {period === "month" ? (
+                {period !== "year" ? (
                   <BarChart
                     data={stats?.trend ?? []}
                     margin={{ top: 6, right: 6, left: -24, bottom: 0 }}
@@ -764,7 +798,7 @@ export default function StatsPage() {
                       tick={{ fontSize: 10, fill: "#6B6B65" }}
                       axisLine={false}
                       tickLine={false}
-                      interval={4}
+                      interval={period === "day" ? 3 : 4}
                     />
                     <YAxis
                       tick={{ fontSize: 10, fill: "#6B6B65" }}
@@ -1353,7 +1387,11 @@ export default function StatsPage() {
           <section className="space-y-3 pt-4 border-t border-hairline">
             <div className="flex items-baseline justify-between">
               <h2 className="text-sm font-semibold text-ink">
-                {period === "month" ? "本周期各账户流向" : "本年各账户流向"}
+                {period === "day"
+                  ? "当日各账户流向"
+                  : period === "month"
+                  ? "本周期各账户流向"
+                  : "本年各账户流向"}
               </h2>
               <span className="text-[11px] text-ink-subtle">含互转与外部收支</span>
             </div>

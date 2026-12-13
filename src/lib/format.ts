@@ -82,6 +82,32 @@ export function getCycleRange(
   return { start, end, daysInCycle, label, shortLabel };
 }
 
+export function getCurrentDay(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function getDayRange(dayStr: string): { start: Date; end: Date; label: string } {
+  const [y, m, d] = dayStr.split("-").map(Number);
+  const year = Number.isFinite(y) ? y : new Date().getFullYear();
+  const monthIndex = Number.isFinite(m) ? m - 1 : new Date().getMonth();
+  const day = Number.isFinite(d) ? d : new Date().getDate();
+  const start = new Date(year, monthIndex, day, 0, 0, 0, 0);
+  const end = new Date(year, monthIndex, day + 1, 0, 0, 0, 0);
+  const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  const now = new Date();
+  const todayStr = getCurrentDay(now);
+  const label =
+    dayStr === todayStr
+      ? `今天 ${monthIndex + 1}月${day}日 ${weekdays[start.getDay()]}`
+      : year === now.getFullYear()
+      ? `${monthIndex + 1}月${day}日 ${weekdays[start.getDay()]}`
+      : `${year}年${monthIndex + 1}月${day}日`;
+  return { start, end, label };
+}
+
 export function getMonthRange(monthStr: string): { start: Date; end: Date; daysInMonth: number } {
   const { start, end, daysInCycle } = getCycleRange(monthStr, 1);
   return { start, end, daysInMonth: daysInCycle };

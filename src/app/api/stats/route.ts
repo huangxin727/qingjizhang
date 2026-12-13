@@ -3,8 +3,10 @@ import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
 import { accounts, categories, transactions } from "@/db/schema";
 import {
   clampCycleStartDay,
+  getCurrentDay,
   getCycleKeyForDate,
   getCycleRange,
+  getDayRange,
   getYearRange,
 } from "@/lib/format";
 import {
@@ -40,7 +42,9 @@ export async function GET(request: NextRequest) {
   try {
     const { db, ledgerId } = ctx;
     const { searchParams } = request.nextUrl;
-    const period = searchParams.get("period") === "year" ? "year" : "month";
+    const rawPeriod = searchParams.get("period");
+    const period: "day" | "month" | "year" =
+      rawPeriod === "day" ? "day" : rawPeriod === "year" ? "year" : "month";
     const startDayParam = searchParams.get("startDay");
     const startDay = startDayParam
       ? clampCycleStartDay(Number(startDayParam))
@@ -48,13 +52,19 @@ export async function GET(request: NextRequest) {
 
     const value =
       searchParams.get("value") ||
-      (period === "year"
+      (period === "day"
+        ? getCurrentDay(new Date())
+        : period === "year"
         ? String(new Date().getFullYear())
         : getCycleKeyForDate(new Date(), startDay));
     const txType = searchParams.get("type") === "income" ? "income" : "expense";
 
     const range =
-      period === "year" ? getYearRange(value) : getCycleRange(value, startDay);
+      period === "day"
+        ? getDayRange(value)
+        : period === "year"
+        ? getYearRange(value)
+        : getCycleRange(value, startDay);
 
     const [rows, allCategories, allAccounts, dailyBudgetCategoryIds] = await Promise.all([
       db
@@ -107,7 +117,12 @@ export async function GET(request: NextRequest) {
       { label: string; expense: number; dailyExpense: number; income: number }
     >();
 
-    if (period === "month") {
+    if (period === "day") {
+      for (let h = 0; h < 24; h++) {
+        const key = String(h).padStart(2, "0");
+        trendMap.set(key, { label: `${h}时`, expense: 0, dailyExpense: 0, income: 0 });
+      }
+    } else if (period === "month") {
       const { start, daysInCycle } = getCycleRange(value, startDay);
       for (let i = 0; i < daysInCycle; i++) {
         const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
@@ -153,7 +168,9 @@ export async function GET(request: NextRequest) {
 
       const dt = new Date(r.occurredAt);
       const bucketKey =
-        period === "month"
+        period === "day"
+          ? String(dt.getHours()).padStart(2, "0")
+          : period === "month"
           ? `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
               dt.getDate()
             ).padStart(2, "0")}`
@@ -339,7 +356,9 @@ export async function GET(request: NextRequest) {
 
     const now = new Date();
     let elapsedDays = 1;
-    if (period === "month") {
+    if (period === "day") {
+      elapsedDays = 1;
+    } else if (period === "month") {
       const { start, daysInCycle } = getCycleRange(value, startDay);
       const isCurrentCycle = value === getCycleKeyForDate(now, startDay);
       elapsedDays = isCurrentCycle

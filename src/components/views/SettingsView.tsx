@@ -979,6 +979,17 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      <footer className="pt-2 pb-2 text-center">
+        <a
+          href="https://beian.miit.gov.cn/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[11px] text-ink-subtle hover:text-ink-muted transition-colors"
+        >
+          粤ICP备2026210173号-1
+        </a>
+      </footer>
     </div>
   );
 }

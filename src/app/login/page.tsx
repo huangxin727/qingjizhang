@@ -256,6 +256,17 @@ export default function LoginPage() {
               : "登录"}
           </button>
         </form>
+
+        <footer className="pt-4 text-center">
+          <a
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[11px] text-ink-subtle hover:text-ink-muted transition-colors"
+          >
+            粤ICP备2026210173号-1
+          </a>
+        </footer>
       </div>
     </div>
   );

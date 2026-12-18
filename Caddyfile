@@ -1,0 +1,11 @@
+accountxin.xyz {
+	reverse_proxy app:3000
+}
+
+www.accountxin.xyz {
+	redir https://accountxin.xyz{uri} permanent
+}
+
+:80 {
+	reverse_proxy app:3000
+}

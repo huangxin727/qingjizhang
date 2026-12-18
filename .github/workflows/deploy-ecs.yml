@@ -50,7 +50,7 @@ jobs:
 
           # Sync config & static assets
           sshpass -e rsync -az -e "$SSH_OPTS" \
-            Dockerfile.prebuilt Dockerfile.prebuilt.dockerignore docker-compose.yml \
+            Dockerfile.prebuilt Dockerfile.prebuilt.dockerignore docker-compose.yml Caddyfile \
             "${ECS_USER}@${ECS_HOST}:/opt/qingjizhang/"
 
           sshpass -e rsync -az --delete -e "$SSH_OPTS" \
@@ -79,7 +79,8 @@ jobs:
             "${ECS_USER}@${ECS_HOST}" << 'EOF'
             set -e
             cd /opt/qingjizhang
-            DOCKERFILE=Dockerfile.prebuilt docker compose --env-file .env.prod up -d --build app
+            DOCKERFILE=Dockerfile.prebuilt docker compose --env-file .env.prod up -d --build app caddy
+            docker exec qingjizhang-caddy caddy reload --config /etc/caddy/Caddyfile || true
             docker image prune -f
             sleep 3
             curl -fsS http://127.0.0.1/api/health

@@ -1,3 +1,9 @@
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
 http://accountxin.xyz {
 	@shortcuts path /api/shortcuts/*
 	handle @shortcuts {
@@ -9,10 +15,12 @@ http://accountxin.xyz {
 }
 
 https://accountxin.xyz {
+	header Alt-Svc "clear"
 	reverse_proxy app:3000
 }
 
 www.accountxin.xyz {
+	header Alt-Svc "clear"
 	redir https://accountxin.xyz{uri} permanent
 }
 

@@ -153,7 +153,9 @@ function normalizeText(input: string): string {
     .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .replace(/．/g, ".")
     // Fix stray spaces around decimal dot like "1 . 00" or "1. 00"
-    .replace(/(\d)\s*\.\s*(\d{1,2})(?!\d)/g, "$1.$2");
+    .replace(/(\d)\s*\.\s*(\d{1,2})(?!\d)/g, "$1.$2")
+    // Fix OCR misreading decimal dot as comma on currency lines like "¥ 47,34"
+    .replace(/([¥￥]\s*[-+]?\s*[0-9]{1,5}),([0-9]{2})(?!\d)/g, "$1.$2");
 
   // Only normalize OCR misreads of '¥' (Y, V, 羊, 半, *) when the screen actually has payment context
   if (PAYMENT_CONTEXT_PATTERN.test(base)) {
@@ -261,7 +263,7 @@ function extractAmountYuan(lines: string[], hasPaymentCtx?: boolean): number | n
 function classifyAccountText(text: string): string {
   if (/信用卡|贷记卡|白条/.test(text)) return "信用卡";
   if (
-    /储蓄卡|借记卡|银行|招商|工商|建设|农业|中国银行|交通银行|邮储|中信|浦发|民生|兴业|平安|光大|广发|华夏/.test(
+    /储蓄卡|储畜卡|储蓄|借记卡|银行|招商|工商|建设|农业|中国银行|交通银行|邮储|中信|浦发|民生|兴业|平安|光大|广发|华夏|云闪付|Apple\s*Pay/i.test(
       text
     )
   ) {
@@ -592,6 +594,51 @@ function splitBillListRows(lines: string[]): string[][] | null {
   return chunks;
 }
 
+function splitChunkIfMultipleBills(chunk: string[]): string[][] {
+  // Count distinct explicit ¥/￥ monetary lines (ignoring discounts/totals) in this chunk
+  const amountLineIndices: number[] = [];
+  for (let i = 0; i < chunk.length; i++) {
+    const l = chunk[i];
+    if (SKIP_AMOUNT_LINE_PATTERN.test(l)) continue;
+    if (AMOUNT_REGEX_YUAN.test(l) || /^[-+]\s*[0-9]{1,6}(?:,[0-9]{3})*\.[0-9]{2}$/.test(l)) {
+      amountLineIndices.push(i);
+    }
+  }
+  if (amountLineIndices.length < 2) return [chunk];
+
+  // Sub-split at card boundaries between the multiple amounts (handles dropped dim timestamps in feeds)
+  const subBoundaries: number[] = [];
+  for (let i = 1; i < chunk.length; i++) {
+    if (isFeedCardBoundary(chunk[i])) {
+      subBoundaries.push(i);
+    }
+  }
+  if (subBoundaries.length === 0) return [chunk];
+
+  const subChunks: string[][] = [];
+  let cursor = 0;
+  for (const idx of subBoundaries) {
+    const includeBoundary = /^(?:微信支付|微信支付凭证|扣费凭证|付款成功通知|支付成功通知|付款成功|转入成功|收款到账)$/.test(
+      chunk[idx]
+    );
+    const splitAt = includeBoundary ? idx : idx + 1;
+    if (splitAt > cursor) {
+      const part = chunk.slice(cursor, splitAt);
+      if (part.length > 0 && extractAmountYuan(part, true) !== null) {
+        subChunks.push(part);
+        cursor = splitAt;
+      }
+    }
+  }
+  if (cursor < chunk.length) {
+    const tail = chunk.slice(cursor);
+    if (tail.length > 0 && extractAmountYuan(tail, true) !== null) {
+      subChunks.push(tail);
+    }
+  }
+  return subChunks.length >= 2 ? subChunks : [chunk];
+}
+
 /**
  * Splits a multi-card WeChat/Alipay message feed or bill list into individual card line chunks,
  * ordered newest-first so the most recent bill is always at the top of the picker.
@@ -599,63 +646,68 @@ function splitBillListRows(lines: string[]): string[][] | null {
 function splitFeedCards(lines: string[]): string[][] {
   const full = lines.join("\n");
 
-  // 1) Alipay / WeChat bill list screen (top is already newest)
-  if (/账单/.test(full) && !/账单详情/.test(full)) {
+  // 1) Alipay / WeChat bill list screen (top is already newest) — even if "账单" header scrolled off
+  if (!/账单详情/.test(full) && !/服务通知/.test(full) && !/支付消息/.test(full)) {
     const listChunks = splitBillListRows(lines);
     if (listChunks && listChunks.length >= 2) {
       return listChunks;
     }
   }
 
-const ALIPAY_CARD_STATUS_PATTERN =
-  /^(?:付款成功|支付成功|转入成功|转出成功|还款成功|退款成功|收款成功|交易成功)$/;
+  const ALIPAY_CARD_STATUS_PATTERN =
+    /^(?:付款成功|支付成功|转入成功|转出成功|还款成功|退款成功|收款成功|交易成功)$/;
 
   function isPrevCardFooterOrHeaderLine(line: string): boolean {
     return (
       /^(?:付款方式|支付方式|扣款方式|转入说明|查看详情|交易详情|大额消费|自动扣款|花呗付款|分期付款|服务消息|支付消息|\d+月统计支出|本月支出)/.test(
         line
       ) ||
-      /(?:储蓄卡|借记卡|信用卡|银行|零钱|余额宝-)/.test(line) ||
+      /(?:储蓄卡|储畜卡|借记卡|信用卡|银行|零钱|余额宝-)/.test(line) ||
       /^[¥￥]/.test(line) ||
       /^\d+$/.test(line)
     );
   }
 
   // 2) Alipay「支付消息」feed (newest at TOP)
-  // Anchor on high-contrast status lines (付款成功 / 转入成功 / ...) instead of tiny gray timestamps
-  // so Vision OCR jitter on dim timestamps never merges or drops cards across runs.
+  // Triggered either by header OR by content signature (2+ status lines + 查看详情/付款方式 when scrolled down).
+  const statusIndices: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (ALIPAY_CARD_STATUS_PATTERN.test(lines[i])) {
+      statusIndices.push(i);
+    }
+  }
   const isAlipayPayMessages =
-    /支付消息/.test(full) || /\d+月统计支出/.test(full);
-  if (isAlipayPayMessages) {
-    const statusIndices: number[] = [];
-    for (let i = 0; i < lines.length; i++) {
-      if (ALIPAY_CARD_STATUS_PATTERN.test(lines[i])) {
-        statusIndices.push(i);
+    /支付消息/.test(full) ||
+    /\d+月统计支出/.test(full) ||
+    /服务消息/.test(full) ||
+    (statusIndices.length >= 2 &&
+      (/查看详情/.test(full) || /付款方式/.test(full)) &&
+      !/支付助手/.test(full) &&
+      !/服务通知/.test(full) &&
+      !/微信支付/.test(full));
+
+  if (isAlipayPayMessages && statusIndices.length > 0) {
+    const cardStarts: number[] = [];
+    for (let k = 0; k < statusIndices.length; k++) {
+      const sIdx = statusIndices[k];
+      const minBound = k > 0 ? statusIndices[k - 1] + 1 : 0;
+      let start = sIdx;
+      // Walk up to 3 lines above status to capture [Merchant] and [Optional timestamp],
+      // stopping immediately at previous card's footer or top summary header.
+      for (let j = sIdx - 1; j >= Math.max(minBound, sIdx - 3); j--) {
+        if (isPrevCardFooterOrHeaderLine(lines[j])) break;
+        start = j;
       }
+      cardStarts.push(start);
     }
-    if (statusIndices.length > 0) {
-      const cardStarts: number[] = [];
-      for (let k = 0; k < statusIndices.length; k++) {
-        const sIdx = statusIndices[k];
-        const minBound = k > 0 ? statusIndices[k - 1] + 1 : 0;
-        let start = sIdx;
-        // Walk up to 3 lines above status to capture [Merchant] and [Optional timestamp],
-        // stopping immediately at previous card's footer or top summary header.
-        for (let j = sIdx - 1; j >= Math.max(minBound, sIdx - 3); j--) {
-          if (isPrevCardFooterOrHeaderLine(lines[j])) break;
-          start = j;
-        }
-        cardStarts.push(start);
-      }
-      const chunks: string[][] = [];
-      for (let k = 0; k < cardStarts.length; k++) {
-        const start = cardStarts[k];
-        const end = k + 1 < cardStarts.length ? cardStarts[k + 1] : lines.length;
-        const chunk = lines.slice(start, end);
-        if (chunk.length > 0) chunks.push(chunk);
-      }
-      return chunks; // top is already newest
+    const chunks: string[][] = [];
+    for (let k = 0; k < cardStarts.length; k++) {
+      const start = cardStarts[k];
+      const end = k + 1 < cardStarts.length ? cardStarts[k + 1] : lines.length;
+      const chunk = lines.slice(start, end);
+      if (chunk.length > 0) chunks.push(chunk);
     }
+    return chunks; // top is already newest
   }
 
   // 3) Chat-style message feed (微信 服务通知 / 微信支付 / 支付宝 支付助手) — bottom is newest
@@ -670,7 +722,8 @@ const ALIPAY_CARD_STATUS_PATTERN =
     return [lines];
   }
 
-  // Split by timestamp dividers first (most accurate card separator)
+  // Split by timestamp dividers first, then sub-split any chunk that still contains 2+ bills
+  // (protects against iOS Vision OCR dropping a dim gray timestamp between two cards).
   const dividerIndices: number[] = [];
   for (let i = 2; i < lines.length; i++) {
     if (isChatTimestampDivider(lines[i])) {
@@ -679,17 +732,17 @@ const ALIPAY_CARD_STATUS_PATTERN =
   }
 
   if (dividerIndices.length > 0) {
-    const chunks: string[][] = [];
-    // Chunk before first divider (skip top status bar/page title lines)
+    const rawChunks: string[][] = [];
     const firstChunk = lines.slice(0, dividerIndices[0]);
-    if (firstChunk.length > 0) chunks.push(firstChunk);
+    if (firstChunk.length > 0) rawChunks.push(firstChunk);
     for (let k = 0; k < dividerIndices.length; k++) {
       const start = dividerIndices[k] + 1;
       const end = k + 1 < dividerIndices.length ? dividerIndices[k + 1] : lines.length;
       const chunk = lines.slice(start, end);
-      if (chunk.length > 0) chunks.push(chunk);
+      if (chunk.length > 0) rawChunks.push(chunk);
     }
-    return chunks.reverse(); // bottom (newest) first
+    const refined = rawChunks.flatMap((c) => splitChunkIfMultipleBills(c));
+    return refined.reverse(); // bottom (newest) first
   }
 
   // Fallback for dark-mode feeds where timestamps were dropped: split at card boundaries
@@ -762,6 +815,39 @@ export function parseAllPaymentOcrCards(ocrText: string): ParsedPaymentCard[] {
   }
 
   return results;
+}
+
+export function parseCardFromLabel(rawLabel: string): ParsedPaymentCard | null {
+  const cleaned = rawLabel.trim().replace(/\s*\(#\d+\)\s*$/, "");
+  const m = cleaned.match(
+    /^(支出|收入)\s*[¥￥]\s*([0-9]+(?:\.[0-9]{1,2})?)\s*·\s*(.+)$/
+  );
+  if (!m) return null;
+
+  const type: "expense" | "income" = m[1] === "收入" ? "income" : "expense";
+  const amountYuan = Number(m[2]);
+  if (!Number.isFinite(amountYuan) || amountYuan <= 0) return null;
+
+  let rest = m[3].trim();
+  let accountHint = "";
+  const accMatch = rest.match(/[（(]([^（）()]+)[）)]\s*$/);
+  if (accMatch) {
+    accountHint = accMatch[1].trim();
+    rest = rest.slice(0, accMatch.index).trim();
+  }
+
+  const parts = rest.split(/\s*·\s*/).map((p) => p.trim()).filter(Boolean);
+  const categoryHint = parts[0] || (type === "income" ? "其他收入" : "其他支出");
+  const merchant = parts.slice(1).join(" · ");
+
+  return {
+    type,
+    amountYuan,
+    categoryHint,
+    merchant,
+    accountHint,
+    label: rawLabel.trim(),
+  };
 }
 
 export function parsePaymentOcrText(ocrText: string): ParsedPaymentOcr {

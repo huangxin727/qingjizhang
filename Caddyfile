@@ -1,4 +1,14 @@
-accountxin.xyz {
+http://accountxin.xyz {
+	@shortcuts path /api/shortcuts/*
+	handle @shortcuts {
+		reverse_proxy app:3000
+	}
+	handle {
+		redir https://accountxin.xyz{uri} permanent
+	}
+}
+
+https://accountxin.xyz {
 	reverse_proxy app:3000
 }
 

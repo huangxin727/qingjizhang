@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { parseAllPaymentOcrCards, parsePaymentOcrText } from "../payment-ocr-parser";
+import {
+  parseAllPaymentOcrCards,
+  parseCardFromLabel,
+  parsePaymentOcrText,
+} from "../payment-ocr-parser";
 
 describe("Payment Screenshot OCR Parser", () => {
   it("parses WeChat Pay screenshot text accurately", () => {
@@ -532,5 +536,57 @@ describe("Payment Screenshot OCR Parser", () => {
     expect(r1).toEqual(r2);
     expect(r1).toEqual(r3);
     expect(r1[0].label).toContain("银行卡");
+  });
+
+  it("reconstructs transaction details cleanly from picker labels (fallback for Shortcut confirm)", () => {
+    const c1 = parseCardFromLabel("支出 ¥47.34 · 餐饮 · 美团（银行卡）");
+    expect(c1).toMatchObject({
+      type: "expense",
+      amountYuan: 47.34,
+      categoryHint: "餐饮",
+      merchant: "美团",
+      accountHint: "银行卡",
+    });
+
+    const c2 = parseCardFromLabel("支出 ¥13.00 · 其他支出（微信） (#2)");
+    expect(c2).toMatchObject({
+      type: "expense",
+      amountYuan: 13,
+      categoryHint: "其他支出",
+      merchant: "",
+      accountHint: "微信",
+    });
+
+    const c3 = parseCardFromLabel("收入 ¥200.00 · 退款/报销 · 淘宝（支付宝）");
+    expect(c3).toMatchObject({
+      type: "income",
+      amountYuan: 200,
+      categoryHint: "退款/报销",
+      merchant: "淘宝",
+      accountHint: "支付宝",
+    });
+  });
+
+  it("handles scrolled Alipay 支付消息 and scrolled bill lists even when top page headers are off-screen", () => {
+    const scrolledAlipay = `
+      美团
+      昨天 20:31
+      付款成功
+      ¥ 47,34
+      查看详情 >
+      付款方式 招商银行储畜卡(6083)
+      淘宝闪购
+      付款成功
+      ¥ 25.90
+      查看详情 >
+      付款方式 招商银行储蓄卡(6083)
+    `;
+    const cards = parseAllPaymentOcrCards(scrolledAlipay);
+    expect(cards.length).toBe(2);
+    expect(cards[0].amountYuan).toBe(47.34);
+    expect(cards[0].merchant).toBe("美团");
+    expect(cards[0].accountHint).toBe("银行卡");
+    expect(cards[1].amountYuan).toBe(25.9);
+    expect(cards[1].merchant).toBe("淘宝闪购");
   });
 });

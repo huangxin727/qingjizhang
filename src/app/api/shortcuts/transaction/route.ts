@@ -13,9 +13,49 @@ import { formatMoney, yuanToCents } from "@/lib/format";
 import { createTransactionWithBalance } from "@/lib/ledger-service";
 import {
   parseAllPaymentOcrCards,
+  parseCardFromLabel,
   parsePaymentOcrText,
   type ParsedPaymentCard,
 } from "@/lib/payment-ocr-parser";
+
+// Short-lived in-memory cache of the most recent multi-bill parse per user/ledger
+// so Step 2 confirmation in iOS Shortcuts works reliably even if ocrText is omitted
+// or slightly altered on the confirm request.
+const LAST_PARSED_TTL_MS = 15 * 60 * 1000;
+const globalShortcutCache = globalThis as unknown as {
+  __jizhangLastParsedCards?: Map<string, { cards: ParsedPaymentCard[]; expiresAt: number }>;
+};
+function getParsedCardsCache() {
+  if (!globalShortcutCache.__jizhangLastParsedCards) {
+    globalShortcutCache.__jizhangLastParsedCards = new Map();
+  }
+  return globalShortcutCache.__jizhangLastParsedCards;
+}
+
+function normalizeLabelKey(s: string): string {
+  return s.replace(/\s+/g, " ").trim();
+}
+
+function extractChosenLabels(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  const rawList = Array.isArray(raw) ? raw : [raw];
+  const out: string[] = [];
+  for (const item of rawList) {
+    if (item === undefined || item === null) continue;
+    const text =
+      typeof item === "string"
+        ? item
+        : typeof item === "object" && item !== null && "label" in item
+        ? String((item as { label?: unknown }).label ?? "")
+        : String(item);
+    // Split every entry on newlines too (iOS Shortcuts "Array" with multi-select joins items with \n inside 1 array element!)
+    for (const part of text.split(/\r?\n/)) {
+      const trimmed = part.trim();
+      if (trimmed) out.push(trimmed);
+    }
+  }
+  return out;
+}
 
 /**
  * iOS 快捷指令（操作按钮截屏 OCR / Apple Pay 自动化）专用极速记账接口
@@ -93,8 +133,11 @@ export async function POST(request: NextRequest) {
 
     const ocrText = String(body?.ocrText ?? body?.text ?? "").trim();
     const mode = String(body?.mode ?? "").trim().toLowerCase();
+    const rawSelectedLabels =
+      body?.selectedLabels ?? body?.selected ?? body?.chosen ?? body?.labels;
     const hasSelectedLabels =
-      body?.selectedLabels !== undefined && body?.selectedLabels !== null;
+      rawSelectedLabels !== undefined && rawSelectedLabels !== null;
+    const cacheKey = `${targetUserId ?? "anon"}:${targetLedgerId}`;
 
     // Helper to save a single parsed or explicit transaction
     const saveEntries = async (
@@ -202,23 +245,7 @@ export async function POST(request: NextRequest) {
 
     // Mode A: Batch save selected items from iOS Shortcuts multi-select list
     if (hasSelectedLabels) {
-      if (!ocrText) {
-        return NextResponse.json(
-          { error: "缺少 ocrText", message: "缺少截屏识别文本" },
-          { status: 400 }
-        );
-      }
-
-      // iOS Shortcuts sends string if 1 item chosen, array (or newline string) if multiple chosen
-      let chosen: string[] = [];
-      if (Array.isArray(body.selectedLabels)) {
-        chosen = body.selectedLabels.map((s: unknown) => String(s ?? "").trim()).filter(Boolean);
-      } else {
-        chosen = String(body.selectedLabels)
-          .split(/\r?\n/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-      }
+      const chosen = extractChosenLabels(rawSelectedLabels);
 
       if (chosen.length === 0) {
         return NextResponse.json({
@@ -229,15 +256,46 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      const allCards = parseAllPaymentOcrCards(ocrText);
-      const chooseAll = chosen.some((c) => c === "ALL" || c.startsWith("全部记账"));
-      const selectedCards: ParsedPaymentCard[] = chooseAll
-        ? allCards
-        : allCards.filter((card) => chosen.includes(card.label));
+      // Resolve candidate cards from ocrText first, falling back to recent cached multi-bill batch
+      const cache = getParsedCardsCache();
+      const cachedEntry = cache.get(cacheKey);
+      const cachedCards =
+        cachedEntry && cachedEntry.expiresAt > Date.now() ? cachedEntry.cards : [];
+      const allCards = ocrText ? parseAllPaymentOcrCards(ocrText) : cachedCards;
+      const poolCards = allCards.length > 0 ? allCards : cachedCards;
+
+      const chooseAll = chosen.some(
+        (c) => c === "ALL" || c.startsWith("全部记账") || c === "全部"
+      );
+
+      let selectedCards: ParsedPaymentCard[] = [];
+      if (chooseAll) {
+        selectedCards = poolCards;
+      } else {
+        const chosenNorm = new Set(chosen.map(normalizeLabelKey));
+        const matched = poolCards.filter((card) =>
+          chosenNorm.has(normalizeLabelKey(card.label))
+        );
+        if (matched.length > 0) {
+          selectedCards = matched;
+        } else {
+          // Direct label reconstruction fallback: even if ocrText was omitted or slightly changed,
+          // each label string ("支出 ¥47.34 · 餐饮 · 美团（银行卡）") carries full transaction info.
+          const reconstructed = chosen
+            .map((lbl) => parseCardFromLabel(lbl))
+            .filter((c): c is ParsedPaymentCard => c !== null);
+          selectedCards = reconstructed;
+        }
+      }
 
       if (selectedCards.length === 0) {
+        console.warn("[shortcuts/transaction] Mode A unmatched", {
+          chosen,
+          hasOcrText: Boolean(ocrText),
+          poolCount: poolCards.length,
+        });
         return NextResponse.json(
-          { error: "未匹配到选中的账单", message: "未匹配到选中的账单" },
+          { error: "未匹配到选中的账单", message: "未匹配到选中的账单，请重新截屏记账" },
           { status: 400 }
         );
       }
@@ -279,7 +337,11 @@ export async function POST(request: NextRequest) {
         ]);
       }
 
-      // 2+ cards found (or explicit parse preview): return list for user to pick 1, several, or all
+      // 2+ cards found (or explicit parse preview): cache for 15 min & return list for user to pick
+      getParsedCardsCache().set(cacheKey, {
+        cards,
+        expiresAt: Date.now() + LAST_PARSED_TTL_MS,
+      });
       const labels = [
         `全部记账（共 ${cards.length} 笔）`,
         ...cards.map((c) => c.label),

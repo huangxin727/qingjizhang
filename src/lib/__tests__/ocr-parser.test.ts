@@ -589,4 +589,74 @@ describe("Payment Screenshot OCR Parser", () => {
     expect(cards[1].amountYuan).toBe(25.9);
     expect(cards[1].merchant).toBe("淘宝闪购");
   });
+
+  it("ignores bottom Alipay points/coupon banners (e.g. DQ冰淇淋蛋糕优惠券) and split 付款方式/余额宝", () => {
+    const sample = `
+      18:43
+      骑士 送餐中
+      38
+      服务消息
+      支付消息
+      12月统计支出
+      本月支出 ¥ 1448.95，较上月降低 >
+      1
+      大额消费
+      0
+      自动扣款
+      8
+      花呗付款
+      0
+      分期付款
+      闪购
+      淘宝闪购
+      15:18
+      付款成功
+      ¥ 20.40
+      查看详情 >
+      付款方式
+      余额宝
+      阿里云
+      昨天 22:57
+      付款成功
+      ¥ 19.90
+      查看详情 >
+      付款方式
+      余额宝
+      阿里云
+      昨天 00:31
+      付款成功
+      ¥ 0.02
+      查看详情 >
+      付款方式
+      余额宝
+      支付...
+      +10积分 | 69积分可兑DQ冰淇淋蛋糕优惠券 >
+    `;
+    const cards = parseAllPaymentOcrCards(sample);
+    expect(cards.length).toBe(3);
+
+    expect(cards[0]).toMatchObject({
+      type: "expense",
+      amountYuan: 20.4,
+      merchant: "淘宝闪购",
+      categoryHint: "餐饮",
+      accountHint: "支付宝",
+    });
+
+    expect(cards[1]).toMatchObject({
+      type: "expense",
+      amountYuan: 19.9,
+      merchant: "阿里云",
+      categoryHint: "其他支出",
+      accountHint: "支付宝",
+    });
+
+    expect(cards[2]).toMatchObject({
+      type: "expense",
+      amountYuan: 0.02,
+      merchant: "阿里云",
+      categoryHint: "其他支出",
+      accountHint: "支付宝",
+    });
+  });
 });

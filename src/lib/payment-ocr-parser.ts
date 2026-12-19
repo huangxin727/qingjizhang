@@ -376,7 +376,9 @@ function extractMerchant(lines: string[]): string {
   const amountIdx = findAmountLineIndex(lines);
   if (amountIdx > 0) {
     for (let j = amountIdx - 1; j >= Math.max(0, amountIdx - 3); j--) {
-      const cleaned = stripTrailingTimestamp(lines[j]);
+      const cleaned = stripTrailingTimestamp(lines[j])
+        .replace(/^(\S{2,8})\s+\1$/, "$1")
+        .trim();
       if (cleaned && !isStatusBarOrNoise(cleaned)) {
         return cleaned.slice(0, 40);
       }
@@ -385,7 +387,9 @@ function extractMerchant(lines: string[]): string {
 
   // Pass 3: Fallback to first clean meaningful line
   for (const line of lines) {
-    const cleaned = stripTrailingTimestamp(line);
+    const cleaned = stripTrailingTimestamp(line)
+      .replace(/^(\S{2,8})\s+\1$/, "$1")
+      .trim();
     if (cleaned && !isStatusBarOrNoise(cleaned)) {
       return cleaned.slice(0, 40);
     }
@@ -433,11 +437,14 @@ function inferCategory(lines: string[], merchant: string, type: "expense" | "inc
     if (merchantHit) return merchantHit;
   }
 
-  // Priority 3: Remaining card lines excluding payment-method / bank-card lines
+  // Priority 3: Remaining card lines excluding payment-method, bank-card, and promo/points ad banners
   const filteredLines = lines.filter(
     (l) =>
-      !/^(?:付款方式|支付方式|扣款方式|交易方式|支付渠道|使用|通过)/.test(l) &&
-      !/(?:储蓄卡|借记卡|信用卡|银行)/.test(l)
+      !/^(?:付款方式|支付方式|扣款方式|交易方式|支付渠道|使用|通过|支付\.\.\.)/.test(l) &&
+      !/(?:储蓄卡|储畜卡|借记卡|信用卡|银行)/.test(l) &&
+      !/(?:积分|优惠券|可兑|立减|满减|领优惠|摇优惠|蚂蚁森林|能量|免费领|点击领取|免息|分期|专享|抽奖|福利)/.test(
+        l
+      )
   );
   const bodyHit = matchExpenseCategory(filteredLines.join("\n"));
   if (bodyHit) return bodyHit;
@@ -594,6 +601,14 @@ function splitBillListRows(lines: string[]): string[][] | null {
   return chunks;
 }
 
+function isCardStatusLine(line: string): boolean {
+  if (/^(?:当前状态|交易状态|备注|说明)/.test(line)) return false;
+  if (line.length > 24) return false;
+  return /(?:^|[\s:：])(付款成功|支付成功|转入成功|转出成功|还款成功|退款成功|收款成功|交易成功)(?:$|[\s¥￥·>])/.test(
+    line
+  );
+}
+
 function splitChunkIfMultipleBills(chunk: string[]): string[][] {
   // Count distinct explicit ¥/￥ monetary lines (ignoring discounts/totals) in this chunk
   const amountLineIndices: number[] = [];
@@ -609,34 +624,54 @@ function splitChunkIfMultipleBills(chunk: string[]): string[][] {
   // Sub-split at card boundaries between the multiple amounts (handles dropped dim timestamps in feeds)
   const subBoundaries: number[] = [];
   for (let i = 1; i < chunk.length; i++) {
-    if (isFeedCardBoundary(chunk[i])) {
+    if (isFeedCardBoundary(chunk[i]) || isCardStatusLine(chunk[i])) {
       subBoundaries.push(i);
     }
   }
-  if (subBoundaries.length === 0) return [chunk];
-
-  const subChunks: string[][] = [];
-  let cursor = 0;
-  for (const idx of subBoundaries) {
-    const includeBoundary = /^(?:微信支付|微信支付凭证|扣费凭证|付款成功通知|支付成功通知|付款成功|转入成功|收款到账)$/.test(
-      chunk[idx]
-    );
-    const splitAt = includeBoundary ? idx : idx + 1;
-    if (splitAt > cursor) {
-      const part = chunk.slice(cursor, splitAt);
-      if (part.length > 0 && extractAmountYuan(part, true) !== null) {
-        subChunks.push(part);
-        cursor = splitAt;
+  if (subBoundaries.length > 0) {
+    const subChunks: string[][] = [];
+    let cursor = 0;
+    for (const idx of subBoundaries) {
+      const includeBoundary =
+        /^(?:微信支付|微信支付凭证|扣费凭证|付款成功通知|支付成功通知|付款成功|转入成功|收款到账)$/.test(
+          chunk[idx]
+        ) || isCardStatusLine(chunk[idx]);
+      const splitAt = includeBoundary ? idx : idx + 1;
+      if (splitAt > cursor) {
+        const part = chunk.slice(cursor, splitAt);
+        if (part.length > 0 && extractAmountYuan(part, true) !== null) {
+          subChunks.push(part);
+          cursor = splitAt;
+        }
       }
     }
+    if (cursor < chunk.length) {
+      const tail = chunk.slice(cursor);
+      if (tail.length > 0 && extractAmountYuan(tail, true) !== null) {
+        subChunks.push(tail);
+      }
+    }
+    if (subChunks.length >= 2) return subChunks;
   }
-  if (cursor < chunk.length) {
-    const tail = chunk.slice(cursor);
-    if (tail.length > 0 && extractAmountYuan(tail, true) !== null) {
-      subChunks.push(tail);
+
+  // Last-resort split by amount anchors when even status & timestamp lines were dropped by OCR
+  const starts: number[] = [0];
+  for (let k = 1; k < amountLineIndices.length; k++) {
+    const prevAmt = amountLineIndices[k - 1];
+    const curAmt = amountLineIndices[k];
+    const candidate = Math.max(prevAmt + 1, curAmt - 2);
+    if (candidate > starts[starts.length - 1]) {
+      starts.push(candidate);
     }
   }
-  return subChunks.length >= 2 ? subChunks : [chunk];
+  const byAmount: string[][] = [];
+  for (let k = 0; k < starts.length; k++) {
+    const s = starts[k];
+    const e = k + 1 < starts.length ? starts[k + 1] : chunk.length;
+    const part = chunk.slice(s, e);
+    if (part.length > 0) byAmount.push(part);
+  }
+  return byAmount.length >= 2 ? byAmount : [chunk];
 }
 
 /**
@@ -654,15 +689,18 @@ function splitFeedCards(lines: string[]): string[][] {
     }
   }
 
-  const ALIPAY_CARD_STATUS_PATTERN =
-    /^(?:付款成功|支付成功|转入成功|转出成功|还款成功|退款成功|收款成功|交易成功)$/;
-
-  function isPrevCardFooterOrHeaderLine(line: string): boolean {
+  function isPrevCardFooterOrHeaderLine(line: string, prevLine?: string): boolean {
+    if (
+      prevLine &&
+      /^(?:付款方式|支付方式|扣款方式|交易方式|支付渠道|转入说明|商品说明)$/.test(prevLine)
+    ) {
+      return true;
+    }
     return (
-      /^(?:付款方式|支付方式|扣款方式|转入说明|查看详情|交易详情|大额消费|自动扣款|花呗付款|分期付款|服务消息|支付消息|\d+月统计支出|本月支出)/.test(
+      /^(?:付款方式|支付方式|扣款方式|转入说明|查看详情|交易详情|大额消费|自动扣款|花呗付款|分期付款|服务消息|支付消息|\d+月统计支出|本月支出|支付\.\.\.)/.test(
         line
       ) ||
-      /(?:储蓄卡|储畜卡|借记卡|信用卡|银行|零钱|余额宝-)/.test(line) ||
+      /(?:储蓄卡|储畜卡|借记卡|信用卡|银行|零钱|余额宝-|积分|优惠券)/.test(line) ||
       /^[¥￥]/.test(line) ||
       /^\d+$/.test(line)
     );
@@ -672,7 +710,7 @@ function splitFeedCards(lines: string[]): string[][] {
   // Triggered either by header OR by content signature (2+ status lines + 查看详情/付款方式 when scrolled down).
   const statusIndices: number[] = [];
   for (let i = 0; i < lines.length; i++) {
-    if (ALIPAY_CARD_STATUS_PATTERN.test(lines[i])) {
+    if (isCardStatusLine(lines[i])) {
       statusIndices.push(i);
     }
   }
@@ -693,21 +731,21 @@ function splitFeedCards(lines: string[]): string[][] {
       const minBound = k > 0 ? statusIndices[k - 1] + 1 : 0;
       let start = sIdx;
       // Walk up to 3 lines above status to capture [Merchant] and [Optional timestamp],
-      // stopping immediately at previous card's footer or top summary header.
+      // stopping immediately at previous card's footer (including split "付款方式" + "余额宝") or header.
       for (let j = sIdx - 1; j >= Math.max(minBound, sIdx - 3); j--) {
-        if (isPrevCardFooterOrHeaderLine(lines[j])) break;
+        if (isPrevCardFooterOrHeaderLine(lines[j], j > 0 ? lines[j - 1] : undefined)) break;
         start = j;
       }
       cardStarts.push(start);
     }
-    const chunks: string[][] = [];
+    const rawChunks: string[][] = [];
     for (let k = 0; k < cardStarts.length; k++) {
       const start = cardStarts[k];
       const end = k + 1 < cardStarts.length ? cardStarts[k + 1] : lines.length;
       const chunk = lines.slice(start, end);
-      if (chunk.length > 0) chunks.push(chunk);
+      if (chunk.length > 0) rawChunks.push(chunk);
     }
-    return chunks; // top is already newest
+    return rawChunks.flatMap((c) => splitChunkIfMultipleBills(c)); // top is already newest
   }
 
   // 3) Chat-style message feed (微信 服务通知 / 微信支付 / 支付宝 支付助手) — bottom is newest

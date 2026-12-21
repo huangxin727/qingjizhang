@@ -68,7 +68,7 @@ jobs:
             .next/static/ \
             "${ECS_USER}@${ECS_HOST}:/opt/qingjizhang/.next/static/"
 
-      - name: Restart container on ECS (zero-build fast swap)
+      - name: Restart container & maintain ECS swap/disk hygiene
         env:
           SSHPASS: ${{ secrets.ECS_PASSWORD }}
           ECS_HOST: ${{ secrets.ECS_HOST }}
@@ -78,11 +78,52 @@ jobs:
           sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             "${ECS_USER}@${ECS_HOST}" << 'EOF'
             set -e
+
+            echo "=== Disk & Memory (Before) ==="
+            free -h
+            df -h /
+
+            # 1) Clean unused Docker build cache, dangling images, apt cache & old journal logs (safe for all running services)
+            docker image prune -f || true
+            docker builder prune -af --keep-storage=512MB || true
+            journalctl --vacuum-time=7d || true
+            apt-get clean || true
+
+            # 2) Ensure 2 GB Swap is enabled and persisted across reboots (swappiness=20 as OOM cushion)
+            SWAP_TOTAL_KB=$(awk '/SwapTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
+            if [ "${SWAP_TOTAL_KB:-0}" -lt 1500000 ]; then
+              echo "Creating 2G /swapfile..."
+              if [ ! -f /swapfile ]; then
+                fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
+              fi
+              chmod 600 /swapfile
+              mkswap /swapfile
+              swapon /swapfile
+              grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+            else
+              echo "Swap already active (${SWAP_TOTAL_KB} kB)."
+            fi
+            printf 'vm.swappiness=20\n' > /etc/sysctl.d/99-swap.conf
+            sysctl -p /etc/sysctl.d/99-swap.conf || true
+
+            # 3) Install weekly automatic Docker cache & journal cleanup cron (Sundays 04:00)
+            printf '%s\n' \
+              'SHELL=/bin/sh' \
+              'PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin' \
+              '0 4 * * 0 root docker image prune -f >/dev/null 2>&1; docker builder prune -af --keep-storage=512MB >/dev/null 2>&1; journalctl --vacuum-time=7d >/dev/null 2>&1' \
+              > /etc/cron.d/ecs-docker-cleanup
+            chmod 644 /etc/cron.d/ecs-docker-cleanup
+
+            # 4) Restart qingjizhang app & caddy
             cd /opt/qingjizhang
             DOCKERFILE=Dockerfile.prebuilt docker compose --env-file .env.prod up -d --build app caddy
             docker exec qingjizhang-caddy caddy reload --config /etc/caddy/Caddyfile || true
-            docker image prune -f
+            docker image prune -f || true
             sleep 3
             curl -fsS http://127.0.0.1/api/health
             echo ""
+
+            echo "=== Disk & Memory (After) ==="
+            free -h
+            df -h /
           EOF
